@@ -1,0 +1,154 @@
+// WebSocket side of 火眼金睛心臟病 (path /ws/halli): the same device cookie as the other games, its own rooms.
+import { WebSocket } from 'ws';
+import { HalliError, HalliRooms, type HalliRoom } from './rooms.ts';
+
+interface Conn {
+  ws: WebSocket;
+  sid: string;
+}
+
+export class HalliHub {
+  rooms: HalliRooms;
+  private conns = new Map<string, Set<Conn>>();
+  private timers = new Map<string, NodeJS.Timeout>();
+  private sweepTimer: NodeJS.Timeout;
+  private roomIdleMs: number | undefined;
+
+  constructor(opts: { sweepMs?: number; roomIdleMs?: number; now?: () => number; rng?: () => number } = {}) {
+    this.rooms = new HalliRooms({ now: opts.now, rng: opts.rng });
+    this.roomIdleMs = opts.roomIdleMs;
+    this.sweepTimer = setInterval(() => this.sweep(), opts.sweepMs ?? 60_000);
+    this.sweepTimer.unref();
+  }
+
+  isConnected(sid: string | null): boolean {
+    return !!sid && (this.conns.get(sid)?.size ?? 0) > 0;
+  }
+
+  sweep(): string[] {
+    const removed = this.rooms.sweep((sid) => this.isConnected(sid), this.roomIdleMs);
+    for (const id of removed) {
+      const t = this.timers.get(id);
+      if (t) clearTimeout(t);
+      this.timers.delete(id);
+    }
+    return removed;
+  }
+
+  close(): void {
+    clearInterval(this.sweepTimer);
+    for (const t of this.timers.values()) clearTimeout(t);
+    this.timers.clear();
+  }
+
+  // ---- connections ------------------------------------------------------------------------------
+
+  attach(ws: WebSocket, sid: string): void {
+    const conn: Conn = { ws, sid };
+    let set = this.conns.get(sid);
+    if (!set) this.conns.set(sid, (set = new Set()));
+    set.add(conn);
+    this.sendTo(conn, { t: 'hello', serverNow: Date.now() });
+    this.sendState(conn);
+    const b = this.rooms.binding(sid);
+    if (b) this.broadcast(b.room); // the others see this player online again
+
+    ws.on('message', (data) => {
+      let msg: any;
+      try {
+        if ((data as Buffer).length > 4096) throw new Error('too large');
+        msg = JSON.parse(String(data));
+      } catch {
+        return this.sendTo(conn, { t: 'error', code: 'BAD_MESSAGE', message: '訊息格式錯誤' });
+      }
+      try {
+        this.handle(conn, msg);
+      } catch (e) {
+        if (e instanceof HalliError) this.sendTo(conn, { t: 'error', code: e.code, message: e.message, ref: msg?.t });
+        else {
+          console.error('[halli] unexpected error', e);
+          this.sendTo(conn, { t: 'error', code: 'INTERNAL', message: '伺服器錯誤' });
+        }
+      }
+    });
+    ws.on('close', () => {
+      set!.delete(conn);
+      if (!set!.size) {
+        this.conns.delete(sid);
+        const bb = this.rooms.binding(sid);
+        if (bb) this.broadcast(bb.room); // still in the room (cookie brings them back), shown offline
+      }
+    });
+  }
+
+  private handle(conn: Conn, msg: any): void {
+    const sid = conn.sid;
+    const r = this.rooms;
+    switch (msg?.t) {
+      case 'ping':
+        return;
+      case 'create':
+        return this.after(r.createRoom(sid, msg.nickname).room);
+      case 'join':
+        return this.after(r.joinRoom(sid, msg.roomId, msg.nickname).room);
+      case 'leave': {
+        const room = r.leave(sid);
+        for (const c of this.conns.get(sid) ?? []) this.sendTo(c, { t: 'state', state: null });
+        if (room) {
+          if (room.status === 'CLOSED') this.sweep();
+          else this.after(room);
+        }
+        return;
+      }
+      case 'addBot':
+        return this.after(r.addBot(sid));
+      case 'start':
+        return this.after(r.start(sid));
+      case 'slap':
+        return this.after(r.slap(sid, msg.turn));
+      default:
+        throw new HalliError('UNKNOWN_MESSAGE', '未知的訊息');
+    }
+  }
+
+  // ---- sending ----------------------------------------------------------------------------------
+
+  private sendTo(conn: Conn, payload: unknown): void {
+    if (conn.ws.readyState === WebSocket.OPEN) conn.ws.send(JSON.stringify(payload));
+  }
+
+  private sendState(conn: Conn): void {
+    const b = this.rooms.binding(conn.sid);
+    this.sendTo(conn, { t: 'state', state: b ? this.rooms.view(b.room, b.uid, (s) => this.isConnected(s)) : null });
+  }
+
+  broadcast(room: HalliRoom): void {
+    for (const p of room.players) {
+      if (!p.sid) continue;
+      const view = this.rooms.view(room, p.uid, (s) => this.isConnected(s));
+      for (const c of this.conns.get(p.sid) ?? []) this.sendTo(c, { t: 'state', state: view });
+    }
+  }
+
+  private after(room: HalliRoom): void {
+    this.schedule(room);
+    this.broadcast(room);
+  }
+
+  /** One timer per room: the next card or the next computer slap, whichever comes first. */
+  private schedule(room: HalliRoom): void {
+    const old = this.timers.get(room.roomId);
+    if (old) clearTimeout(old);
+    this.timers.delete(room.roomId);
+    const at = this.rooms.nextTickAt(room);
+    if (at === null) return;
+    this.timers.set(
+      room.roomId,
+      setTimeout(() => {
+        this.timers.delete(room.roomId);
+        this.rooms.tick(room);
+        this.after(room);
+      }, Math.max(0, at - Date.now())),
+    );
+  }
+}

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-Hant" style="--ld-bg:#271424">
+
+<head>
+    <meta charset="utf-8">
+    <script>document.documentElement.classList.add('loading')</script>
+    <link rel="stylesheet" href="/loading.css">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#271424">
+    <title>火眼金睛心臟病</title>
+    <link rel="stylesheet" href="/halli/style.css">
+</head>
+
+<body>
+    <div id="conn" class="conn" hidden>連線中斷，重新連線中…</div>
+    <main class="wrap" id="app">
+        <header><span class="tag">PARTY GAME · 2026</span>
+            <h1>火眼金睛<span>心臟病</span></h1>
+            <p>眼睛睜大，手指準備好。</p>
+        </header>
+        <section class="panel" id="entry">
+            <div class="eyebrow">LET'S PLAY</div>
+            <h2>揪團開玩</h2>
+            <p class="muted">2–10 人加入同一房間，數字與牌面點數相同時就搶拍！</p><label>你的暱稱<input id="name" maxlength="12"
+                    placeholder="怎麼稱呼你？" autocomplete="nickname"></label><button id="create" class="primary">建立房間
+                →</button>
+            <div class="divider">或加入朋友的房間</div><label>6 位數房號<input id="code" inputmode="numeric" maxlength="6"
+                    placeholder="輸入房號"></label><button id="join" class="secondary">加入房間</button>
+            <a class="back-lobby" href="/lobby/" data-nav="out">回遊戲大廳</a>
+        </section>
+        <section id="game" hidden>
+            <div class="roomline"><span>ROOM <b id="room"></b></span><button class="link" id="leave">離開房間</button></div>
+            <section class="panel lobby" id="lobby">
+                <div class="eyebrow">READY TO PLAY</div>
+                <h2>好朋友集合！</h2>
+                <p class="muted">請朋友開啟相同網址，輸入你分享的房號。</p><button id="copyCode" class="copy-code"
+                    type="button">複製房號</button>
+                <div id="lobbyPlayers" class="players"></div><button id="addBot" class="secondary add-bot"
+                    type="button">＋ 加入電腦玩家</button><button id="start" class="primary">開始遊戲 →</button>
+                <p class="small" id="wait"></p>
+            </section>
+            <section id="board" hidden>
+                <div class="stats"><span id="progress"></span><span id="clock"></span></div>
+                <div class="play-area">
+                    <div class="counter"><span class="cardlabel">數到</span><strong id="count">–</strong><span
+                            class="counter-note">1 → 13</span></div>
+                    <div class="dealt"><span class="cardlabel">出牌</span>
+                        <div class="card current" id="current">?</div>
+                    </div>
+                    <div aria-hidden="true"></div>
+                </div>
+                <p class="hint">數字與牌面點數相同，立刻搶拍！</p>
+                <p class="rank-guide">A = 1 · J = 11 · Q = 12 · K = 13 · 鬼牌不可拍</p><button id="slap"
+                    class="slap">拍！<small>SLAP</small></button>
+                <div id="result" class="result" aria-live="polite"></div>
+                <div id="slapResults" class="slap-results" aria-live="polite" hidden></div>
+            </section>
+            <section class="panel scores">
+                <div class="scorehead">
+                    <h2>排行榜</h2><span>LEADERBOARD</span>
+                </div>
+                <div id="ranking"></div><button id="restart" class="primary" hidden>再玩一次 →</button>
+            </section>
+        </section>
+        <section class="rules"><b>玩法很簡單</b>
+            <p>每 3 秒出一張牌，數字從 1 數到 13 後重新開始。數字與牌面點數相同時，第 1 名得 10 分，第 2 名得 5 分，第 3 名得 1 分，其餘不得分；每人每張牌只計一次。拍錯或拍到鬼牌 −3 分，並暫停
+                2 秒。A＝1、J＝11、Q＝12、K＝13。共 41 張牌（40 張一般牌＋1 張隨機鬼牌），最高分獲勝！</p>
+        </section>
+        <div id="message" role="alert" aria-live="polite"></div>
+    </main>
+    <script src="/nav.js" defer></script>
+    <script src="/halli/app.js"></script>
+</body>
+
+</html>

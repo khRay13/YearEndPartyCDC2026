@@ -11,6 +11,7 @@ import type { TurnRecord } from '../engine/game.ts';
 import { RoomManager, ROOM_IDLE_MS, TURN_TIME_MS } from './rooms.ts';
 import type { Room } from './rooms.ts';
 import { DrawHub } from '../draw/hub.ts';
+import { HalliHub } from '../halli/hub.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = resolve(here, '../../public');
@@ -564,6 +565,9 @@ export function startServer(opts: HubOptions & { port?: number; drawLogDir?: str
   // the drawing game: its own rooms on its own socket path, same device cookie
   const drawHub = new DrawHub({ logDir: opts.drawLogDir });
   const drawWss = new WebSocketServer({ noServer: true, maxPayload: 65_536 }); // (a bucket fill of a complicated area is a long list of rows)
+  // 火眼金睛心臟病: its own rooms on its own socket path, same device cookie
+  const halliHub = new HalliHub();
+  const halliWss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
   http.on('upgrade', (req, socket, head) => {
     const sid = parseCookies(req.headers.cookie).sid;
     if (!sid || !/^[0-9a-f]{48}$/.test(sid)) {
@@ -571,25 +575,30 @@ export function startServer(opts: HubOptions & { port?: number; drawLogDir?: str
       socket.destroy();
       return;
     }
-    if (new URL(req.url ?? '/', 'http://x').pathname === '/ws/draw') drawWss.handleUpgrade(req, socket, head, (ws) => drawHub.attach(ws, sid));
+    const path = new URL(req.url ?? '/', 'http://x').pathname;
+    if (path === '/ws/draw') drawWss.handleUpgrade(req, socket, head, (ws) => drawHub.attach(ws, sid));
+    else if (path === '/ws/halli') halliWss.handleUpgrade(req, socket, head, (ws) => halliHub.attach(ws, sid));
     else wss.handleUpgrade(req, socket, head, (ws) => hub.attach(ws, sid));
   });
 
   const port = opts.port ?? Number(process.env.PORT ?? 3000);
-  return new Promise<{ hub: Hub; drawHub: DrawHub; port: number; close: () => Promise<void> }>((resolveP) => {
+  return new Promise<{ hub: Hub; drawHub: DrawHub; halliHub: HalliHub; port: number; close: () => Promise<void> }>((resolveP) => {
     http.listen(port, () => {
       const addr = http.address();
       const actual = typeof addr === 'object' && addr ? addr.port : port;
       resolveP({
         hub,
         drawHub,
+        halliHub,
         port: actual,
         close: () =>
           new Promise<void>((r) => {
             hub.close();
             drawHub.close();
+            halliHub.close();
             wss.clients.forEach((c) => c.terminate());
             drawWss.clients.forEach((c) => c.terminate());
+            halliWss.clients.forEach((c) => c.terminate());
             http.close(() => r());
           }),
       });
