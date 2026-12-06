@@ -120,3 +120,6 @@ body.painting main { max-width: none; margin: 0; padding: 0; }
   .dg-player .lab { display: none; }
   .dg-player .modes button, .dg-player .acts button { font-size: 18px; }
 }
+
+/* the way back to the games lobby, under the form: same as on the gate page */
+.panel .back { display: block; margin-top: 14px; text-align: center; text-decoration: underline; min-height: 44px; line-height: 44px; }
