@@ -267,6 +267,26 @@ function renderRanking(s) {
     ranking.replaceChildren(list);
 }
 
+// Before the first card: 「預備～」, then 「開始！」 for the last second, timed by the server's clock so every phone
+// changes at the same moment; it goes away when the first card arrives.
+const GO_MS = 1000;
+let readyTimer = null;
+function renderReady(s) {
+    clearTimeout(readyTimer);
+    const el = $('ready');
+    const waiting = s.status === 'PLAYING' && s.turn === 0 && typeof s.nextDealAt === 'number';
+    if (!waiting) { el.hidden = true; el.className = 'ready'; return; }
+    const left = s.nextDealAt - nowMs();
+    const go = left <= GO_MS;
+    const text = go ? '開始！' : '預備～';
+    if (el.hidden || el.textContent !== text) {
+        el.textContent = text;
+        el.className = 'ready ' + (go ? 'is-go' : 'is-set'); // a new class restarts the pop-in animation
+    }
+    el.hidden = false;
+    if (!go) readyTimer = setTimeout(() => { if (state) renderReady(state); }, left - GO_MS + 10);
+}
+
 function render(s) {
     $('entry').hidden = true;
     $('game').hidden = false;
@@ -298,6 +318,7 @@ function render(s) {
     clearTimeout(cooldownTimer);
     if (cooling) cooldownTimer = setTimeout(() => { if (state) render(state); }, s.cooldownUntil - nowMs() + 30); // the button comes back by itself
     $('result').textContent = s.result || (finished ? '遊戲結束！' : ' ');
+    renderReady(s);
     renderSlaps(s);
     renderRanking(s);
     $('restart').hidden = !(host && finished);
