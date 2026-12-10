@@ -30,7 +30,12 @@ function connect() {
         try { m = JSON.parse(e.data); } catch { return; }
         if (m.t === 'hello') offset = m.serverNow - Date.now();
         else if (m.t === 'state') onState(m.state, m.notice);
-        else if (m.t === 'error') { botBusy = false; showMessage(m.message || '發生錯誤'); if (state) render(state); }
+        else if (m.t === 'error') {
+            botBusy = false;
+            if (m.ref === 'slap' && m.code !== 'ALREADY_SLAPPED') slappedTurn = 0; // the server turned the slap away: the button comes back up
+            showMessage(m.message || '發生錯誤');
+            if (state) render(state);
+        }
     };
     ws.onclose = () => {
         $('conn').hidden = false;
@@ -80,7 +85,23 @@ $('leave').onclick = () => send({ t: 'leave' });
 $('addBot').onclick = () => { if (botBusy) return; if (send({ t: 'addBot' })) { botBusy = true; $('addBot').disabled = true; } };
 $('start').onclick = () => send({ t: 'start' });
 $('restart').onclick = () => send({ t: 'start' });
-$('slap').onclick = () => { if (state && state.status === 'PLAYING') send({ t: 'slap', turn: state.turn }); };
+// The slap goes out the moment the finger touches the button (pointerdown, not click: click only fires on release),
+// and the button looks pressed straight away instead of waiting for the server's answer. One slap per card counts,
+// so the button stays down until the next card (or until the server turns the slap away).
+let slappedTurn = 0;
+function slap() {
+    if (!state || state.status !== 'PLAYING' || !state.card || slappedTurn === state.turn || nowMs() < state.cooldownUntil) return;
+    if (!send({ t: 'slap', turn: state.turn })) return;
+    slappedTurn = state.turn;
+    navigator.vibrate?.(30);
+    const b = $('slap');
+    b.classList.add('is-slapped');
+    b.classList.remove('pop');
+    void b.offsetWidth; // restart the animation
+    b.classList.add('pop');
+}
+$('slap').addEventListener('pointerdown', (e) => { if (e.button === 0) slap(); });
+$('slap').onclick = slap; // the keyboard (Enter / Space); a touch already slapped on pointerdown, so this does nothing then
 
 // ---- the card --------------------------------------------------------------------------------------------------
 const faceCardNames = { A: 'ACE', J: 'JACK', Q: 'QUEEN', K: 'KING' };
@@ -271,7 +292,9 @@ function render(s) {
     $('count').textContent = s.count ?? '–';
     card($('current'), s.card);
     const cooling = nowMs() < s.cooldownUntil;
+    if (s.status !== 'PLAYING' || slappedTurn !== s.turn) slappedTurn = 0; // a new card: the button comes back up
     $('slap').disabled = s.status !== 'PLAYING' || !s.card || cooling;
+    $('slap').classList.toggle('is-slapped', slappedTurn !== 0);
     clearTimeout(cooldownTimer);
     if (cooling) cooldownTimer = setTimeout(() => { if (state) render(state); }, s.cooldownUntil - nowMs() + 30); // the button comes back by itself
     $('result').textContent = s.result || (finished ? '遊戲結束！' : ' ');
