@@ -1,5 +1,5 @@
 // 火眼金睛心臟病 (Slap Heart) rooms: the same room model as the other games (6-digit number, host, player list,
-// device cookie) with its own rules: a card every 3 seconds while everyone counts 1 → 13, and whoever slaps first
+// device cookie) with its own rules: a card every 2.5 seconds while everyone counts 1 → 13, and whoever slaps first
 // when the count matches the card scores. The server is the authority for the deck, the clock and every slap.
 import { randomBytes } from 'node:crypto';
 
@@ -13,8 +13,8 @@ export class HalliError extends Error {
 
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 10;
-/** One card every 3 seconds. */
-export const DEAL_MS = 3000;
+/** One card every 2.5 seconds. */
+export const DEAL_MS = 2500;
 /** The pause between pressing start and the first card. */
 export const READY_MS = 3000;
 /** A wrong slap (or a slap on the joker) costs 3 points and locks the button for 2 seconds. */
