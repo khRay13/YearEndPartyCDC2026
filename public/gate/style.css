@@ -124,7 +124,7 @@ button.small { padding: 6px 10px; min-height: 34px; font-size: 14px; }
 .banner.PASS { background: rgba(255,255,255,.18); }
 @keyframes pop { from { transform: scale(.8); opacity: 0; } to { transform: none; opacity: 1; } }
 
-.turnbar { text-align: center; min-height: 87px; } /* name + bet note + clock rows: always all three */
+.turnbar { text-align: center; width: 100%; min-height: 110px; } /* name + bet note + clock + next rows: always all four */
 .turnbar .name { font-size: 18px; font-weight: 700; min-height: 1.45em; }
 .turnbar .betnote { min-height: 1.45em; }
 .timer { font-size: 28px; font-weight: 800; color: var(--gold); font-variant-numeric: tabular-nums; }
@@ -148,10 +148,10 @@ button.small { padding: 6px 10px; min-height: 34px; font-size: 14px; }
   position: relative; width: clamp(44px, 14vw, 58px); height: clamp(44px, 14vw, 58px); border-radius: 50%; border: 4px dashed rgba(255,255,255,.75);
   display: grid; place-items: center; font-weight: 800; font-size: 15px; color: #fff; box-shadow: 0 3px 6px rgba(0,0,0,.4); flex: none;
 }
-.chip.c50 { background: #3b7dd8; }
-.chip.c100 { background: #2f9e6b; }
-.chip.c500 { background: #8e44ad; }
-.chip.c1000 { background: #c0392b; }
+.chip.c100 { background: #3b7dd8; }
+.chip.c1000 { background: #2f9e6b; }
+.chip.c10000 { background: #8e44ad; }
+.chip.c100000 { background: #c0392b; }
 .chip .cnt { position: absolute; top: -8px; right: -10px; background: var(--gold); color: #2b2100; border-radius: 999px; font-size: 12px; min-width: 24px; padding: 1px 5px; text-align: center; }
 .betline { display: flex; justify-content: space-between; font-size: 15px; margin: 10px 0; flex-wrap: wrap; gap: 4px; }
 .betline b { color: var(--gold); font-variant-numeric: tabular-nums; }
@@ -361,3 +361,42 @@ input { -webkit-user-select: text; user-select: text; }
 .gatenote.consec { background: var(--red); color: #fff; }
 @keyframes notepulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0), 0 2px 8px rgba(0, 0, 0, .45); } 50% { box-shadow: 0 0 0 5px rgba(255, 255, 255, .2), 0 2px 8px rgba(0, 0, 0, .45); } }
 @media (prefers-reduced-motion: reduce) { .gatenote { animation: none; } }
+
+/* who is up next: one line only, so long names never change the height of this area */
+.nextline { font-size: 13px; color: var(--muted); min-height: 1.45em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nextline.mine { color: var(--gold); font-weight: 800; }
+
+/* 電腦膽量: a short 3-step slider to the left of the 代打 switch */
+.autoctl { display: flex; align-items: center; gap: 14px; margin-left: auto; }
+.boldctl { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; cursor: pointer; }
+.boldctl input { width: 72px; height: 24px; margin: 0; accent-color: var(--gold); cursor: pointer; }
+.boldname { color: var(--gold); min-width: 2em; }
+.boldctl input:focus:not(:focus-visible) { outline: none; } /* no frame left behind after a drag */
+
+/* ranking: a panel that slides in from the right edge, with a tab to open and close it */
+.rankwrap { position: fixed; top: 0; bottom: 0; right: 0; width: min(84vw, 340px); z-index: 25; transform: translateX(100%); transition: transform .28s ease; pointer-events: none; }
+.rankwrap.open { transform: none; }
+.rankdrawer { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; background: #0a2a21; border-left: 1px solid var(--line); padding: calc(10px + env(safe-area-inset-top)) 10px 10px; visibility: hidden; transition: visibility 0s .28s; pointer-events: auto; }
+.rankwrap.open .rankdrawer { visibility: visible; transition: none; box-shadow: -8px 0 24px rgba(0, 0, 0, .45); }
+.rankdrawer .panel { margin: 0; padding: 10px; }
+.rank-tab { position: absolute; right: 100%; top: 34%; writing-mode: vertical-rl; width: 30px; min-height: 92px; padding: 10px 0; font-size: 14px; font-weight: 800; letter-spacing: .1em; border-radius: 10px 0 0 10px; border-color: var(--gold); border-right: 0; background: #0a2a21; color: var(--gold); pointer-events: auto; }
+.rk li { flex-wrap: wrap; row-gap: 4px; }
+.rk li.next { border-style: dashed; border-color: var(--gold); }
+.rk .nm { flex: 1 1 6em; }
+.rk .chips { margin-left: auto; }
+.tag.now { background: var(--gold); color: #2b2100; font-weight: 800; }
+.tag.nxt { border: 1px dashed var(--gold); color: var(--gold); background: none; font-weight: 800; }
+.tag.alt { background: rgba(229, 83, 75, .35); }
+/* wide screens: the open panel pushes the table aside instead of covering it */
+@media (min-width: 1280px) { body.rank-open main { margin-right: 340px; } }
+/* the stat row must fit the narrower table: the dealer's name is the one that gives way */
+@media (min-width: 640px) { .tb-full { grid-template-columns: auto minmax(0, 1fr) auto auto auto; } .tb-full .stat { min-width: 0; white-space: nowrap; } }
+/* the room number sits on its own line under its label, big enough to read across the table */
+@media (min-width: 640px) { .tb-full .plate.sm { display: flex; margin-top: 4px; } .tb-full .plate.sm .digit { width: 25px; height: 38px; font-size: 24px; } }
+@media (prefers-reduced-motion: reduce) { .rankwrap, .rankdrawer { transition-duration: .01s; } }
+/* panel open on a not-so-wide screen: give the width back to the stat row so the dealer's name stays readable */
+@media (min-width: 1280px) and (max-width: 1439px) {
+  body.rank-open .layout { grid-template-columns: minmax(0, 1fr) 300px; }
+  body.rank-open .tb-full { gap: 6px; }
+  body.rank-open .tb-full .stat { padding: 8px; }
+}

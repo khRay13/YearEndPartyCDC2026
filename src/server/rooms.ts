@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { DECK_OPTIONS, Game, GameError, MAX_PLAYERS, MIN_PLAYERS } from '../engine/game.ts';
-import type { Action, GameSnapshot, TurnRecord } from '../engine/game.ts';
+import { ANTE, DECK_OPTIONS, DEFAULT_BOLDNESS, Game, GameError, MAX_PLAYERS, MIN_PLAYERS } from '../engine/game.ts';
+import type { Action, Boldness, GameSnapshot, TurnRecord } from '../engine/game.ts';
 import type { Rng } from '../engine/cards.ts';
 
 export type RoomStatus = 'WAITING' | 'READY' | 'PLAYING' | 'FINISHED' | 'CLOSED';
@@ -15,6 +15,8 @@ export interface RoomPlayer {
   sid: string | null;
   /** Player-controlled 代打 switch: the computer plays this player's turns while on. */
   autoMode?: boolean;
+  /** How bold the computer plays this seat: chosen by the player, random for computer players (spec 8.2). */
+  boldness?: Boldness;
   /** Pressed 離開 during a running match: back on the home screen, computer plays until they rejoin. */
   left?: boolean;
   /** Host-assigned observer: watches the match but does not play (set in the waiting room). */
@@ -288,6 +290,17 @@ export class RoomManager {
     const p = room.players.find((x) => x.uid === uid)!;
     p.autoMode = !!on;
     this.emit(room, 'ROOM_UPDATED', { uid, autoMode: !!on });
+    return room;
+  }
+
+  /** The player's own slider: how bold the computer is when it plays for them. */
+  setBoldness(sid: string, level: number): Room {
+    const b = this.binding(sid);
+    if (!b) throw new GameError('NOT_IN_ROOM', '你不在任何房間內');
+    const { room, uid } = b;
+    if (level !== 1 && level !== 2 && level !== 3) throw new GameError('BAD_BOLDNESS', '膽量只能是 1–3');
+    room.players.find((x) => x.uid === uid)!.boldness = level;
+    this.emit(room, 'ROOM_UPDATED', { uid });
     return room;
   }
 
@@ -581,6 +594,7 @@ export class RoomManager {
       const j = Math.floor(this.rng() * (i + 1));
       [order[i], order[j]] = [order[j]!, order[i]!];
     }
+    for (const p of active) if (p.isBot) p.boldness = (1 + Math.floor(this.rng() * 3)) as Boldness;
     room.game = new Game(order.map((p) => ({ uid: p.uid, nickname: p.nickname })), { rng: this.rng, dealerUid: active.some((p) => p.uid === room.hostUid) ? room.hostUid : active[0]!.uid, deckCopies: room.deckCopies ?? 1, allowConsecutive: room.allowConsecutive ?? true });
     room.status = 'PLAYING';
     room.turnStartAt = this.now() + 1500;
@@ -635,7 +649,7 @@ export class RoomManager {
     const game = room.game;
     if (!game || room.status !== 'PLAYING') throw new GameError('BAD_STATE', '遊戲尚未進行');
     const hadBet = game.turn.bet !== null; // a human who timed out may already have bet (and announced it)
-    const rec = game.autoPlay();
+    const rec = game.autoPlay(room.players.find((p) => p.uid === game.currentUid)?.boldness ?? DEFAULT_BOLDNESS);
     if (!hadBet && rec.isAllIn) this.emit(room, 'ALL_IN', { uid: rec.uid, amount: rec.bet });
     this.emit(room, 'AUTO_PLAYED', { uid: rec.uid, bet: rec.bet, allIn: rec.isAllIn, action: rec.action });
     this.afterRecord(room, rec);
@@ -673,6 +687,10 @@ export class RoomManager {
       this.emit(room, 'ROUND_ENDED', { round: rec.roundNumber, reason: rec.result, nextDealerUid: rec.nextDealerUid });
       this.emit(room, 'ROUND_STARTED', { round });
       this.emit(room, 'GATE_REVEALED', { gate: game.gate });
+    }
+    if (rec.ante) {
+      this.emit(room, 'ANTE_PAID', { total: rec.ante.total, paid: rec.ante.paid });
+      for (const uid of rec.ante.eliminated) this.emit(room, 'PLAYER_ELIMINATED', { uid, rank: game.player(uid).rank });
     }
     if (game.status === 'FINISHED') {
       room.status = 'FINISHED';
@@ -739,6 +757,8 @@ export class RoomManager {
           connected: p.isBot ? true : isConnected(p.uid),
           kicked: p.kicked,
           autoMode: !!p.autoMode,
+          // other humans' setting is private; computer players show theirs
+          boldness: p.isBot || p.uid === viewerUid ? (p.boldness ?? DEFAULT_BOLDNESS) : null,
           left: !!p.left,
           isDealer: !!g && g.status === 'PLAYING' && g.dealerUid === p.uid,
           chips: s?.chips ?? null,
@@ -763,6 +783,9 @@ export class RoomManager {
             pot: g.pot,
             gate: g.gate,
             currentUid: g.status === 'PLAYING' ? g.currentUid : null,
+            nextUid: g.status === 'PLAYING' ? g.nextUids().next : null,
+            collisionNextUid: g.status === 'PLAYING' ? g.nextUids().onCollision : null,
+            ante: ANTE,
             turnId: g.currentTurnId,
             currentBet: g.status === 'PLAYING' ? g.turn.bet : null,
             // the player to act has bet everything they own (drives the full-screen ALL IN effect)
