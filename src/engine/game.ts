@@ -2,22 +2,33 @@ import { createDeck, judgeShot, shuffle } from './cards.ts';
 import type { Card, Rng, ShotResult } from './cards.ts';
 
 export const INITIAL_CHIPS = 100_000;
-export const CHIP_UNIT = 50;
-export const MIN_BET = 50;
-export const AUTO_MAX_BET = 5_000;
+export const CHIP_UNIT = 100;
+export const MIN_BET = 100;
+/** 底注: every player still in pays this when a round starts with an empty pot (spec 5.4a). */
+export const ANTE = 1_000;
+/** Computer boldness: 1 保守, 2 普通 (default), 3 大膽 (spec 8.2). */
+export type Boldness = 1 | 2 | 3;
+export const DEFAULT_BOLDNESS: Boldness = 2;
+/** betShare: part of the player's chips put on an attractive gate; shootAt: smallest hit chance worth shooting. */
+export const BOLDNESS_PROFILE: Record<Boldness, { betShare: [number, number]; shootAt: number }> = {
+  1: { betShare: [0.01, 0.03], shootAt: 0.45 },
+  2: { betShare: [0.02, 0.06], shootAt: 0.33 },
+  3: { betShare: [0.05, 0.15], shootAt: 0.25 },
+};
 /** The four chip denominations, smallest first. */
-export const CHIP_VALUES = [50, 100, 500, 1000] as const;
+export const CHIP_VALUES = [100, 1_000, 10_000, 100_000] as const;
+/** Only the two smallest chips can ever be locked, so the minimum bet never goes above 10,000. */
+export const MAX_LOCKED_CHIPS = 2;
 /**
  * Chip locking (spec 4.3.1). As the deck gets used up the smallest chip still allowed is locked, so the pot grows
  * faster and nobody drags a long round out with tiny bets. Thresholds are the % of the deck already out (gate and
- * flipped cards) at the moment of betting; the 1,000 chip is never locked (at most 3 of the 4 chips).
+ * flipped cards) at the moment of betting; the 10,000 and 100,000 chips are never locked.
  *
  * Why so low: a round ends on every HIT or COLLISION, so rounds are short (about 2.6 cards flipped on average;
  * simulated over 3.9M rounds, only 2.3% of bets happen with 25% of the deck gone, 0.8% at 30%, 0.1% at 40%).
- * Steps like 25/50/75 would barely trigger. 15/20/25 (eased by 5 points from the first 10/15/20) affects
- * ~13% / ~5% / ~2% of all bets.
+ * Steps like 25/50/75 would barely trigger. 15/20 affects ~13% / ~5% of all bets.
  */
-export const CHIP_LOCK_AT_PERCENT = [15, 20, 25] as const;
+export const CHIP_LOCK_AT_PERCENT = [15, 20] as const;
 
 /**
  * Lock thresholds per deck count. With two decks the same round still flips ~2.6 cards, but a card is only half
@@ -26,7 +37,7 @@ export const CHIP_LOCK_AT_PERCENT = [15, 20, 25] as const;
  */
 export const CHIP_LOCK_AT_PERCENT_BY_DECKS: Record<number, readonly number[]> = {
   1: CHIP_LOCK_AT_PERCENT,
-  2: [7.5, 10, 12.5],
+  2: [7.5, 10],
 };
 /** The host picks one of these in the waiting room (default 1 deck = 52 cards, 2 decks = 104). */
 export const DECK_OPTIONS = [1, 2] as const;
@@ -38,19 +49,19 @@ export const MAX_PLAYERS = 12;
  */
 export const DECK_COPIES = 1;
 export const DECK_SIZE = 52 * DECK_COPIES;
-/** Rounds to the nearest multiple of 50 (exact ties round up). */
-export function roundTo50(amount: number): number {
-  return Math.floor(amount / 50 + 0.5) * 50;
+/** Rounds to the nearest multiple of 100 (exact ties round up). */
+export function roundTo100(amount: number): number {
+  return Math.floor(amount / 100 + 0.5) * 100;
 }
 /** A 窄門 (narrow gate) has exactly one rank strictly between the posts, e.g. 7 and 9. */
 export const NARROW_GATE_SPAN = 2;
 
 /**
- * Half of an amount, rounded to the nearest multiple of 50 (exact ties round up).
+ * Half of an amount, rounded to the nearest multiple of 100 (exact ties round up).
  * Used for the dealer's reduced collision payment and the dealer's narrow-gate bonus.
  */
-export function halfPot50(amount: number): number {
-  return Math.floor(amount / 100 + 0.5) * 50;
+export function halfPot100(amount: number): number {
+  return Math.floor(amount / 200 + 0.5) * 100;
 }
 
 export type Action = 'SHOOT' | 'PASS';
@@ -86,6 +97,13 @@ export interface PlayerState {
   stats: PlayerStats;
 }
 
+/** The antes collected when a round started on an empty pot, and who could not afford to stay. */
+export interface AnteRecord {
+  total: number;
+  paid: { uid: string; paid: number }[];
+  eliminated: string[];
+}
+
 export interface TurnRecord {
   turnId: number;
   roundNumber: number;
@@ -105,7 +123,7 @@ export interface TurnRecord {
   potSettled: number;
   /** Dealer for the round that follows this turn (differs from dealerUid when the seat changed). */
   nextDealerUid: string;
-  /** 0.5 when the dealer collided (pays half the pot, to the nearest 50), otherwise 1 (the full pot). */
+  /** 0.5 when the dealer collided (pays half the pot, to the nearest 100), otherwise 1 (the full pot). */
   extraMultiplier: 1 | 0.5;
   /** The hit landed on a narrow gate (posts differ by exactly 2). */
   narrowGate: boolean;
@@ -129,6 +147,8 @@ export interface TurnRecord {
   potAfterBet: number;
   /** True when this turn ended the round (HIT / COLLISION / deck exhausted) and a new one began. */
   roundEnded: boolean;
+  /** Antes for the round that started after this turn; null when none were due. */
+  ante: AnteRecord | null;
 }
 
 export interface GameOptions {
@@ -221,8 +241,32 @@ export class Game {
     this.dealerUid = opts.dealerUid ?? this.order[0]!;
     this.gate = this.startRound();
     // The dealer (the room host) plays first.
+    this.collectAnte(); // nobody can go broke here: everyone starts with far more than the ante
     this.turnIdx = this.order.indexOf(this.dealerUid);
     this.turn = { uid: this.dealerUid, bet: null, betIsAuto: false };
+  }
+
+  /**
+   * Who is up after the current turn: the next seat, except that a collision ends the round and the next dealer
+   * opens instead.
+   */
+  nextUids(): { next: string; onCollision: string } {
+    return { next: this.seatAfter(this.order[this.turnIdx]!), onCollision: this.seatAfter(this.dealerUid) };
+  }
+
+  /** Chance of a hit on the current gate, judged from the cards everybody has seen (never from the deck). */
+  hitChance(): number {
+    const left = new Array<number>(14).fill(4 * this.deckCopies);
+    const seen = [...this.gate];
+    for (const r of this.history) if (r.roundNumber === this.roundNumber && r.thirdCard) seen.push(r.thirdCard);
+    for (const c of seen) left[c.rank]!--;
+    let hit = 0;
+    let all = 0;
+    for (let rank = 1; rank <= 13; rank++) {
+      all += left[rank]!;
+      if (judgeShot(this.gate[0].rank, this.gate[1].rank, rank as Card['rank']) === 'HIT') hit += left[rank]!;
+    }
+    return all > 0 ? hit / all : 0;
   }
 
   get currentUid(): string {
@@ -243,10 +287,10 @@ export class Game {
     return ((this.deckSize - this.deck.length) / this.deckSize) * 100;
   }
 
-  /** How many of the smallest chips are locked right now (0..3). */
+  /** How many of the smallest chips are locked right now (0..2). */
   get lockedChipCount(): number {
     const used = this.deckUsedPercent;
-    return Math.min(CHIP_VALUES.length - 1, this.chipLockAt.filter((t) => used >= t).length);
+    return Math.min(MAX_LOCKED_CHIPS, this.chipLockAt.filter((t) => used >= t).length);
   }
 
   /** The chips that are locked right now, smallest first. */
@@ -306,7 +350,7 @@ export class Game {
     if (this.pot < 0) problems.push('negative pot');
     for (const p of this.players) {
       if (p.chips < 0) problems.push(`negative chips: ${p.uid}`);
-      if (p.chips % CHIP_UNIT !== 0) problems.push(`chips not multiple of 50: ${p.uid}`);
+      if (p.chips % CHIP_UNIT !== 0) problems.push(`chips not multiple of 100: ${p.uid}`);
     }
     // Two decks: every suit+rank may appear at most twice among the cards still in the deck + the gate.
     const counts = new Map<string, number>();
@@ -342,8 +386,8 @@ export class Game {
     this.assertTurn(uid);
     if (this.turn.bet !== null) throw new GameError('BET_ALREADY_PLACED', '本回合已下注');
     const p = this.player(uid);
-    if (!Number.isInteger(amount) || amount < MIN_BET) throw new GameError('BET_TOO_LOW', '最低下注 50');
-    if (amount % CHIP_UNIT !== 0) throw new GameError('BET_NOT_MULTIPLE', '下注金額須為 50 的倍數');
+    if (!Number.isInteger(amount) || amount < MIN_BET) throw new GameError('BET_TOO_LOW', '最低下注 100');
+    if (amount % CHIP_UNIT !== 0) throw new GameError('BET_NOT_MULTIPLE', '下注金額須為 100 的倍數');
     if (amount > p.chips) throw new GameError('BET_EXCEEDS_CHIPS', '下注超過持有籌碼');
     // Locked chips cannot be used, so a bet must be made of the chips still open, i.e. be a multiple of the
     // smallest open chip. All-in is always allowed, whatever the chips add up to.
@@ -395,17 +439,17 @@ export class Game {
         narrowGate = Math.abs(this.gate[0].rank - this.gate[1].rank) === NARROW_GATE_SPAN;
         if (narrowGate && !isDealer) {
           const dealer = this.player(dealerAtTurn);
-          dealerBonus = Math.min(halfPot50(potAfterBet), dealer.chips);
+          dealerBonus = Math.min(halfPot100(potAfterBet), dealer.chips);
           dealer.chips -= dealerBonus;
           p.chips += dealerBonus;
         } else if (narrowGate && isDealer) {
           // The dealer hit a narrow gate: half the pot he wins is collected from the other players, split evenly
-          // and rounded to 50 (spec 7.2.2). Someone who cannot pay their share pays everything they have.
+          // and rounded to 100 (spec 7.2.2). Someone who cannot pay their share pays everything they have.
           const di = this.order.indexOf(dealerAtTurn);
           const seatsAfterDealer = [...this.order.slice(di + 1), ...this.order.slice(0, di)];
           const others = seatsAfterDealer.map((u) => this.player(u)).filter((x) => !x.eliminated);
           if (others.length > 0) {
-            lootShare = roundTo50(halfPot50(potAfterBet) / others.length);
+            lootShare = roundTo100(halfPot100(potAfterBet) / others.length);
             for (const o of others) {
               const paid = Math.min(lootShare, o.chips);
               o.chips -= paid;
@@ -419,9 +463,9 @@ export class Game {
         p.stats.miss++;
       } else {
         // A collision costs the full pot; a collision by the dealer costs only half of it, rounded to the
-        // nearest 50 (spec 7.4.1). Never more than the player holds.
+        // nearest 100 (spec 7.4.1). Never more than the player holds.
         extraMultiplier = isDealer ? 0.5 : 1;
-        const owed = isDealer ? halfPot50(this.pot) : this.pot;
+        const owed = isDealer ? halfPot100(this.pot) : this.pot;
         extra = Math.min(owed, p.chips);
         p.chips -= extra;
         this.pot += extra;
@@ -494,30 +538,39 @@ export class Game {
       eliminated,
       gate: [this.gate[0], this.gate[1]],
       roundEnded: false,
+      ante: null,
     };
     record.roundEnded = roundEnded && !(this.players.filter((x) => !x.eliminated).length <= 1);
     this.history.push(record);
     // After a collision (or an exhausted deck) the new dealer opens the next round; after a HIT play simply
     // continues in turn order.
-    this.afterTurn(roundEnded, result !== 'HIT');
+    record.ante = this.afterTurn(roundEnded, result !== 'HIT');
     record.nextDealerUid = this.dealerUid; // dealer for the round that follows this turn
     return record;
   }
 
   /**
-   * Computer play for the current player (offline / timeout / kicked / bot).
-   * Keeps an already-placed bet; otherwise bets random 50..5000 capped at chips.
+   * Computer play for the current player (offline / timeout / kicked / bot), as bold as asked (spec 8).
+   * Keeps an already-placed bet. A gate not worth shooting gets the smallest bet (it is lost on PASS anyway).
    */
-  autoPlay(): TurnRecord {
+  autoPlay(boldness: Boldness = DEFAULT_BOLDNESS): TurnRecord {
     const uid = this.turn.uid;
     const p = this.player(uid);
+    const { betShare, shootAt } = BOLDNESS_PROFILE[boldness];
+    const chance = this.hitChance();
+    const worth = chance >= shootAt;
     if (this.turn.bet === null) {
-      // random multiple of the smallest open chip, up to 5,000; capped at the player's chips (an All-in)
       const min = this.minChip;
-      const random = (Math.floor(this.rng() * Math.floor(AUTO_MAX_BET / min)) + 1) * min;
-      this.placeBet(uid, Math.min(random, p.chips), true);
+      let amount = min;
+      if (worth) {
+        const share = betShare[0] + this.rng() * (betShare[1] - betShare[0]);
+        amount = Math.max(min, Math.floor((p.chips * share) / min) * min);
+        // a bold computer now and then pushes everything onto a very good gate
+        if (boldness === 3 && chance >= 0.6 && this.rng() < 0.2) amount = p.chips;
+      }
+      this.placeBet(uid, Math.min(amount, p.chips), true);
     }
-    const action: Action = p.lastAction === 'PASS' ? 'SHOOT' : this.rng() < 0.5 ? 'SHOOT' : 'PASS';
+    const action: Action = p.lastAction === 'PASS' || worth ? 'SHOOT' : 'PASS';
     return this.decide(uid, action, true);
   }
 
@@ -530,27 +583,70 @@ export class Game {
     if (uid !== this.turn.uid) throw new GameError('NOT_YOUR_TURN', '尚未輪到該玩家');
   }
 
-  private afterTurn(roundEnded: boolean, dealerOpens = false): void {
+  private finishIfDecided(): boolean {
     const alive = this.players.filter((p) => !p.eliminated);
-    if (alive.length <= 1) {
-      this.status = 'FINISHED';
-      if (alive[0]) alive[0].rank = 1;
-      return;
+    if (alive.length > 1) return false;
+    this.status = 'FINISHED';
+    if (alive[0]) alive[0].rank = 1;
+    return true;
+  }
+
+  private seatAfter(uid: string): string {
+    const n = this.order.length;
+    let i = this.order.indexOf(uid);
+    for (let k = 0; k < n; k++) {
+      i = (i + 1) % n;
+      if (!this.player(this.order[i]!).eliminated) break;
     }
+    return this.order[i]!;
+  }
+
+  /**
+   * Every player still in pays the ante into the pot. Whoever would have nothing left pays all they have and is out
+   * (poorest first, so they rank lowest). If nobody can afford it, the richest is excused and wins.
+   */
+  private collectAnte(): AnteRecord {
+    const alive = this.players.filter((p) => !p.eliminated).sort((a, b) => a.chips - b.chips);
+    const excused = alive.every((p) => p.chips <= ANTE) ? alive[alive.length - 1] : undefined;
+    const ante: AnteRecord = { total: 0, paid: [], eliminated: [] };
+    for (const p of alive) {
+      if (p === excused) continue;
+      const paid = Math.min(ANTE, p.chips);
+      p.chips -= paid;
+      this.pot += paid;
+      ante.total += paid;
+      ante.paid.push({ uid: p.uid, paid });
+    }
+    for (const p of alive) {
+      if (p === excused || p.chips > 0) continue;
+      this.eliminate(p);
+      ante.eliminated.push(p.uid);
+    }
+    return ante;
+  }
+
+  private afterTurn(roundEnded: boolean, dealerOpens = false): AnteRecord | null {
+    if (this.finishIfDecided()) return null;
+    let ante: AnteRecord | null = null;
     // Settlement is done: the deal passes on, cards are collected and reshuffled, a new gate is revealed.
     if (roundEnded) {
       this.advanceDealer();
       this.gate = this.startRound();
+      // only an empty pot needs seeding: a pot kept after a collision carries the new round as it is
+      if (this.pot === 0) ante = this.collectAnte();
+      if (this.finishIfDecided()) return ante;
+      if (this.player(this.dealerUid).eliminated) this.advanceDealer();
       if (dealerOpens) {
         this.turnIdx = this.order.indexOf(this.dealerUid);
         this.turn = { uid: this.dealerUid, bet: null, betIsAuto: false };
-        return;
+        return ante;
       }
     }
     do {
       this.turnIdx = (this.turnIdx + 1) % this.order.length;
     } while (this.player(this.order[this.turnIdx]!).eliminated);
     this.turn = { uid: this.order[this.turnIdx]!, bet: null, betIsAuto: false };
+    return ante;
   }
 
   private eliminate(pl: PlayerState): void {

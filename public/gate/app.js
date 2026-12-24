@@ -11,11 +11,13 @@
 const app = document.getElementById('app');
 const connEl = document.getElementById('conn');
 const toastEl = document.getElementById('toast');
-const CHIPS = [50, 100, 500, 1000];
+const CHIPS = [100, 1000, 10000, 100000];
+const CHIP_LABEL = { 100: '100', 1000: '1,000', 10000: '1萬', 100000: '10萬' };
+const BOLD_NAMES = { 1: '保守', 2: '普通', 3: '大膽' };
 const SUIT = { S: '♠', H: '♥', D: '♦', C: '♣' };
 const RANK = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
 const rankLabel = (r) => RANK[r] || String(r);
-const EMPTY_COUNTS = () => ({ 50: 0, 100: 0, 500: 0, 1000: 0 });
+const EMPTY_COUNTS = () => ({ 100: 0, 1000: 0, 10000: 0, 100000: 0 });
 
 let ws = null;
 let latest = null; // newest server state
@@ -32,6 +34,8 @@ let rejoinRoom = null; // room this device left mid-match (computer is playing f
 let commitTimer = null;
 const animChips = new Map(); // uid -> chips to show while a shot animates (bet, settlement, dealer payout)
 let menuOpen = false; // phone side menu
+// ranking panel at the right edge: remembered; by default open only where it does not cover the table
+let rankOpen = localStorage.getItem('gate.rankOpen') === null ? window.innerWidth >= 1280 : localStorage.getItem('gate.rankOpen') === '1';
 const allInShown = new Set(); // turn ids whose ALL IN effect already played (never twice, never replayed on reconnect)
 let animPot = null; // pot to display while a shot animates: the stake after the bet, before settlement
 const queue = [];
@@ -323,6 +327,8 @@ function updateLobby() {
     !iAmHost && h('div', { class: 'muted' }, '牌組與連號門柱由房主決定'),
     reading > 0 && iAmHost && h('div', { class: 'muted' }, '還在看結算的人若來不及按「再玩一局」，開始後會成為觀察者'));
 
+  L.info.append(h('p', { class: 'muted antehint' }, '新局開始時若獎池是空的，每位玩家繳底注 1,000'));
+
   fill(L.controls, 
     iAmHost && h('button', { class: 'primary grow', disabled: seated.length < s.minPlayers, onclick: () => send({ t: 'start' }) }, '開始遊戲'),
     iAmHost && h('button', { disabled: n >= s.maxPlayers, onclick: () => send({ t: 'addBot' }) }, '＋ 電腦玩家'),
@@ -449,6 +455,10 @@ function buildGame() {
   G.stage = h('div', { class: 'stage' }, G.pillars, G.shotrow, G.banner);
   G.actions = h('div', { class: 'actions-wrap' });
   G.ranking = h('div', { class: 'panel' });
+  G.rankTab = h('button', { class: 'rank-tab', 'aria-controls': 'rankdrawer', onclick: () => setRank(!rankOpen) });
+  G.rankDrawer = h('aside', { class: 'rankdrawer', id: 'rankdrawer', 'aria-label': '玩家排名' }, G.ranking);
+  G.rankWrap = h('div', { class: 'rankwrap' }, G.rankTab, G.rankDrawer);
+  setRank(rankOpen, false);
   G.history = h('div', { class: 'panel' });
   G.leave = h('button', { class: 'leave-btn', onclick: confirmLeave }, '離開遊戲');
   G.backdrop = h('div', { class: 'backdrop', onclick: () => setMenu(false) });
@@ -457,8 +467,18 @@ function buildGame() {
   return h('div', { class: 'gamewrap' },
     h('div', { class: 'layout' },
       h('div', { class: 'main' }, G.topbar, h('div', { class: 'panel table' }, G.note, G.stage, G.turnbar), G.actions),
-      h('div', { class: 'side' }, G.history, G.ranking, G.leave)),
-    G.backdrop, G.drawer);
+      h('div', { class: 'side' }, G.history, G.leave)),
+    G.rankWrap, G.backdrop, G.drawer);
+}
+
+function setRank(open, remember = true) {
+  rankOpen = !!open;
+  if (remember) localStorage.setItem('gate.rankOpen', rankOpen ? '1' : '0');
+  if (!G.rankWrap) return;
+  document.body.classList.toggle('rank-open', rankOpen); // wide screens make room for the panel
+  G.rankWrap.classList.toggle('open', rankOpen);
+  G.rankTab.setAttribute('aria-expanded', String(rankOpen));
+  G.rankTab.textContent = rankOpen ? '收合 ▶' : '◀ 排名';
 }
 
 // Phone side menu (the ☰ button): slides in from the left; closes on backdrop tap, ✕ or Escape.
@@ -469,10 +489,15 @@ function setMenu(open) {
   const btn = G.topbar && G.topbar.querySelector('.menu-btn');
   if (btn) btn.setAttribute('aria-expanded', String(menuOpen));
 }
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menuOpen) setMenu(false); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (menuOpen) setMenu(false);
+  else if (rankOpen && view === 'game') setRank(false);
+});
 
 function unmountGame() {
   menuOpen = false;
+  document.body.classList.remove('rank-open');
   for (const k of Object.keys(G)) delete G[k];
   view = null;
 }
@@ -523,12 +548,21 @@ function updateGame() {
   // Three fixed rows, always present: who is up / their bet / the clock. Their text changes, their place never does,
   // so nothing in this area appears or disappears and the page below does not jump.
   const NB = '\u00a0';
+  const label = (uid) => (uid === s.me ? '你' : nameOf(uid));
+  const nextText = !g.nextUid ? NB
+    : `下一位：${label(g.nextUid)}` + (g.collisionNextUid !== g.nextUid ? `（若撞柱 → ${label(g.collisionNextUid)}）` : '');
   G.turnbar.replaceChildren(
     h('div', { class: 'name' }, cur ? (cur.uid === s.me ? '輪到你了' : `輪到 ${cur.nickname}${cur.autoMode || cur.isBot ? '（電腦）' : ''}`) : NB),
     h('div', { class: 'muted betnote' }, cur ? (g.currentBet != null ? `已下注 ${fmt(g.currentBet)}` : '尚未下注') : NB),
-    h('div', { class: 'timer', id: 'timer' }, NB));
+    h('div', { class: 'timer', id: 'timer' }, NB),
+    h('div', { class: 'nextline' + (g.nextUid === s.me ? ' mine' : ''), title: nextText }, nextText));
   if (countsTurn !== g.turnId) { counts = EMPTY_COUNTS(); countsTurn = g.turnId; }
-  G.actions.replaceChildren(actionPanel(s, g));
+  if (!boldDragging) {
+    const focused = document.activeElement && document.activeElement.classList.contains('boldrange');
+    G.actions.replaceChildren(actionPanel(s, g));
+    const range = focused && G.actions.querySelector('.boldrange');
+    if (range) range.focus(); // keyboard users keep their place
+  }
   renderRanking(s, g);
   G.history.replaceChildren(h('h3', {}, '翻牌歷史'), historyList(s, g));
   tick();
@@ -574,17 +608,19 @@ function rankingList(s, g) {
     return (chipsOf(b) || 0) - (chipsOf(a) || 0);
   });
   return h('ol', { class: 'rk' }, sorted.map((p, i) =>
-    h('li', { 'data-uid': p.uid, class: `${p.uid === g.currentUid ? 'turn' : ''} ${p.eliminated ? 'out' : ''} ${p.uid === s.me ? 'me' : ''}` },
+    h('li', { 'data-uid': p.uid, class: `${p.uid === g.currentUid ? 'turn' : ''} ${p.uid === g.nextUid ? 'next' : ''} ${p.eliminated ? 'out' : ''} ${p.uid === s.me ? 'me' : ''}` },
       h('span', { class: 'pos' }, p.eliminated ? '✕' : i + 1),
       h('span', { class: 'dot ' + (p.connected ? 'on' : '') }),
       p.isDealer && h('span', { class: 'dealer', title: '本局莊家' }, '莊'),
       h('span', { class: 'nm' }, p.nickname),
+      p.uid === g.currentUid && h('span', { class: 'tag now' }, '本輪'),
+      p.uid === g.nextUid && h('span', { class: 'tag nxt' }, '下一位'),
+      p.uid === g.collisionNextUid && g.collisionNextUid !== g.nextUid && p.uid !== g.currentUid && h('span', { class: 'tag alt', title: '本輪撞柱時，由這位開新局' }, '撞柱接手'),
       p.isHost && h('span', { class: 'tag host' }, '房主'),
-      p.isBot && h('span', { class: 'tag' }, '電腦'),
+      p.isBot && h('span', { class: 'tag' }, `電腦・${BOLD_NAMES[p.boldness] || '普通'}`),
       !p.isBot && (p.autoMode || p.kicked) && h('span', { class: 'tag' }, '代打'),
       !p.isBot && !p.connected && !p.eliminated && h('span', { class: 'tag' }, '離線'),
-      h('span', { class: 'chips' }, p.eliminated ? `出局・第 ${p.rank} 名` : fmt(chipsOf(p))),
-      p.uid === g.currentUid && h('span', {}, '👈'))));
+      h('span', { class: 'chips' }, p.eliminated ? `出局・第 ${p.rank} 名` : fmt(chipsOf(p))))));
 }
 
 // Solitaire-style tracker: one row per suit, A..K left to right. Face-up = already out this round.
@@ -615,6 +651,26 @@ function historyList(s, g) {
       '空格＝還在牌堆'));
 }
 
+/** 電腦膽量: the 3-step slider next to the 代打 switch (only while the computer is playing). */
+let boldDragging = false;
+function endBoldDrag() {
+  if (!boldDragging) return;
+  boldDragging = false;
+  setTimeout(() => view === 'game' && !busy && render(), 0); // after the slider's own change event
+}
+document.addEventListener('pointerup', endBoldDrag);
+document.addEventListener('pointercancel', endBoldDrag);
+function boldSlider(level) {
+  const name = h('b', { class: 'boldname' }, BOLD_NAMES[level]);
+  return h('label', { class: 'boldctl' }, h('span', {}, '電腦膽量'),
+    h('input', {
+      type: 'range', class: 'boldrange', min: 1, max: 3, step: 1, value: level, 'aria-valuetext': BOLD_NAMES[level],
+      onpointerdown: () => { boldDragging = true; },
+      oninput: (e) => { name.textContent = BOLD_NAMES[e.target.value]; e.target.setAttribute('aria-valuetext', name.textContent); },
+      onchange: (e) => send({ t: 'setBoldness', level: Number(e.target.value) }),
+    }), name);
+}
+
 function actionPanel(s, g) {
   const m = me();
   const mine = h('label', { class: 'switch' },
@@ -623,32 +679,32 @@ function actionPanel(s, g) {
   if (m && m.isObserver) return h('div', { class: 'panel' }, '👀 你是觀察者：只看不玩，不能下注也不能射龍門');
   if (m && m.eliminated) return h('div', { class: 'panel' }, '👀 你已淘汰，觀戰中');
   const lockedNow = g.lockedChips || [];
-  const minNow = g.minChip || 50;
+  const minNow = g.minChip || 100;
   const head = h('div', { class: 'ahead' },
     h('div', { class: 'headinfo' },
       h('span', { class: 'muted' }, m ? `我的籌碼 ${fmt(m.chips)}` : ''),
       // chips get locked as the deck is used up: said right next to the player's own chips
       // (which chips are locked is shown on the chips themselves, the smallest bet in the line below)
       lockedNow.length > 0 && h('span', { class: 'lockinfo', title: `已封鎖 ${lockedNow.map(fmt).join('、')} 籌碼，最小下注 ${fmt(minNow)}` }, `🔒 牌堆已用 ${g.deckUsedPercent}%`)),
-    mine);
+    h('div', { class: 'autoctl' }, m && m.autoMode && boldSlider(m.boldness || 2), mine));
   if (m && m.autoMode) return h('div', { class: 'panel' }, head, h('div', { class: 'muted' }, '代打中：電腦會自動代你下注與決策。關閉開關即可收回操作。'));
   if (!g.canAct) return h('div', { class: 'panel' }, head, h('div', { class: 'muted' }, `等待 ${nameOf(g.currentUid)} 操作…`));
   const ready = now() >= g.turnStartAt;
   if (g.currentBet == null) {
     const t = total();
-    const min = g.minChip || 50; // smallest chip still open (smaller ones are locked as the deck is used up)
+    const min = g.minChip || 100; // smallest chip still open (smaller ones are locked as the deck is used up)
     const locked = new Set(g.lockedChips || []);
     const ok = t === m.chips ? t > 0 : t >= min && t <= m.chips && t % min === 0; // All-in is always allowed
     const allIn = () => {
       let r = m.chips; counts = EMPTY_COUNTS();
-      for (const v of [1000, 500, 100, 50]) { counts[v] = Math.floor(r / v); r -= counts[v] * v; }
+      for (const v of [...CHIPS].reverse()) { counts[v] = Math.floor(r / v); r -= counts[v] * v; }
       render();
     };
     return h('div', { class: 'panel' }, head,
       h('div', { class: 'steppers' }, CHIPS.map((v) =>
         h('div', { class: 'stepper' + (locked.has(v) ? ' locked' : '') },
           h('button', { class: 'step', 'aria-label': `減少 ${v}`, disabled: !ready || counts[v] === 0, onclick: () => { counts[v]--; render(); } }, '−'),
-          h('div', { class: `chip c${v}${locked.has(v) ? ' locked' : ''}`, title: locked.has(v) ? '此籌碼已封鎖' : '' }, fmt(v),
+          h('div', { class: `chip c${v}${locked.has(v) ? ' locked' : ''}`, title: locked.has(v) ? '此籌碼已封鎖' : '' }, CHIP_LABEL[v],
             locked.has(v) && h('span', { class: 'lock', 'aria-label': '已封鎖' }, '🔒'),
             counts[v] > 0 && h('span', { class: 'cnt' }, '×' + counts[v])),
           h('button', { class: 'step', 'aria-label': `增加 ${v}`, disabled: !ready || locked.has(v) || t + v > m.chips, onclick: () => { counts[v]++; render(); } }, '+')))),
@@ -832,7 +888,18 @@ async function playShot(rec) {
     setGate(latest.game.gate, true);
     await sleep(700);
   }
-  animPot = rec.potAfter != null ? rec.potAfter : null; // hold the final value until the panels commit
+  if (rec.ante && latest && latest.status === 'PLAYING') { // the new round's antes go in
+    const out = rec.ante.eliminated.map(nameOf).join('、');
+    showBanner(`每人繳底注，獎池 +${fmt(rec.ante.total)}` + (out ? `；${out} 籌碼不足出局` : ''), 'PASS');
+    for (const a of rec.ante.paid) {
+      const pl = shown && shown.players.find((p) => p.uid === a.uid);
+      if (pl) showChips(a.uid, chipsOf(pl) - a.paid);
+    }
+    animPot = rec.potAfter + rec.ante.total;
+    refreshPot();
+    await sleep(out ? 2000 : 1100);
+  }
+  animPot = rec.potAfter != null ? rec.potAfter + (rec.ante ? rec.ante.total : 0) : null; // hold the final value until the panels commit
   refreshPot();
   hideBanner();
 }
