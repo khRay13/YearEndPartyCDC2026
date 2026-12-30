@@ -89,8 +89,13 @@ export class HalliHub {
         return;
       case 'create':
         return this.after(r.createRoom(sid, msg.nickname).room);
-      case 'join':
-        return this.after(r.joinRoom(sid, msg.roomId, msg.nickname).room);
+      case 'join': {
+        const { room, uid } = r.joinRoom(sid, msg.roomId, msg.nickname);
+        this.after(room);
+        if (room.players.find((p) => p.uid === uid)?.spectator)
+          for (const c of this.conns.get(sid) ?? []) this.sendTo(c, { t: 'error', code: 'JOINED_AS_SPECTATOR', message: '玩家已滿，你以觀戰身分加入' });
+        return;
+      }
       case 'leave': {
         const room = r.leave(sid);
         for (const c of this.conns.get(sid) ?? []) this.sendTo(c, { t: 'state', state: null });
@@ -102,6 +107,8 @@ export class HalliHub {
       }
       case 'addBot':
         return this.after(r.addBot(sid));
+      case 'setSpectator':
+        return this.after(r.setSpectator(sid, msg.uid, msg.on));
       case 'start':
         return this.after(r.start(sid));
       case 'slap':

@@ -1,5 +1,5 @@
 // 火眼金睛心臟病 (Slap Heart) rooms: the same room model as the other games (6-digit number, host, player list,
-// device cookie) with its own rules: a card every 2.5 seconds while everyone counts 1 → 13, and whoever slaps first
+// device cookie) with its own rules: a card every 1.2 seconds while everyone counts 1 → 13, and whoever slaps first
 // when the count matches the card scores. The server is the authority for the deck, the clock and every slap.
 import { randomBytes } from 'node:crypto';
 
@@ -13,8 +13,10 @@ export class HalliError extends Error {
 
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 10;
-/** One card every 2.5 seconds. */
-export const DEAL_MS = 2500;
+/** Spectators (a projector, people who only watch) do not count toward MAX_PLAYERS; they have their own limit. */
+export const MAX_SPECTATORS = 20;
+/** One card every 1.2 seconds: about how fast people flip cards when they play at a table. */
+export const DEAL_MS = 1200;
 /** The pause between pressing start and the first card. */
 export const READY_MS = 3000;
 /** A wrong slap (or a slap on the joker) costs 3 points and locks the button for 2 seconds. */
@@ -38,6 +40,8 @@ export interface HalliPlayer {
   /** null for a computer player. */
   sid: string | null;
   isBot: boolean;
+  /** Watches without playing: cannot slap, is not ranked. Only the host sets it, outside a game. */
+  spectator: boolean;
   score: number;
   cooldownUntil: number;
 }
@@ -144,11 +148,15 @@ export class HalliRooms {
     const room = this.getRoom(String(roomId ?? ''));
     const existing = this.binding(sid);
     if (existing && existing.room === room) return { room, uid: existing.uid };
-    if (room.players.length >= MAX_PLAYERS) throw new HalliError('ROOM_FULL', `房間已滿（${MAX_PLAYERS} 人）`);
+    // with every player's place taken, a newcomer comes in to watch (so a projector can still join a full room)
+    const asSpectator = this.playing(room).length >= MAX_PLAYERS;
+    if (asSpectator && this.spectators(room).length >= MAX_SPECTATORS) throw new HalliError('ROOM_FULL', `房間已滿（${MAX_PLAYERS} 位玩家、${MAX_SPECTATORS} 位觀戰）`);
     const nick = this.cleanNickname(nickname);
     this.detach(sid);
     const uid = this.newUid();
-    room.players.push(this.newPlayer(uid, nick, sid, false));
+    const player = this.newPlayer(uid, nick, sid, false);
+    player.spectator = asSpectator;
+    room.players.push(player);
     this.sessions.set(sid, { roomId: room.roomId, uid });
     this.touch(room);
     return { room, uid };
@@ -165,11 +173,37 @@ export class HalliRooms {
   addBot(sid: string): HalliRoom {
     const { room } = this.needHost(sid);
     if (room.status !== 'LOBBY') throw new HalliError('NOT_IN_LOBBY', '遊戲進行中，不能加入電腦玩家');
-    if (room.players.length >= MAX_PLAYERS) throw new HalliError('ROOM_FULL', `房間已滿（${MAX_PLAYERS} 人）`);
+    if (this.playing(room).length >= MAX_PLAYERS) throw new HalliError('ROOM_FULL', `房間已滿（${MAX_PLAYERS} 人）`);
     room.botSeq += 1;
     room.players.push(this.newPlayer(this.newUid(), `電腦玩家 ${room.botSeq}`, null, true));
     this.touch(room);
     return room;
+  }
+
+  /** The host turns a player into a spectator or back, in the waiting room or between games (never during one). */
+  setSpectator(sid: string, targetUid: unknown, on: unknown): HalliRoom {
+    const { room } = this.needHost(sid);
+    if (room.status === 'PLAYING') throw new HalliError('ALREADY_PLAYING', '遊戲進行中，不能更改觀戰');
+    const target = room.players.find((p) => p.uid === targetUid);
+    if (!target) throw new HalliError('NO_SUCH_PLAYER', '找不到這位玩家');
+    if (target.isBot) throw new HalliError('BOT_CANNOT_WATCH', '電腦玩家不能觀戰');
+    if (target.uid === room.hostUid) throw new HalliError('HOST_MUST_PLAY', '房主必須參賽');
+    const want = on === true;
+    if (want === target.spectator) return room;
+    if (want && this.spectators(room).length >= MAX_SPECTATORS) throw new HalliError('TOO_MANY_SPECTATORS', `觀戰最多 ${MAX_SPECTATORS} 人`);
+    if (!want && this.playing(room).length >= MAX_PLAYERS) throw new HalliError('ROOM_FULL', `玩家已滿（${MAX_PLAYERS} 人）`);
+    target.spectator = want;
+    this.touch(room);
+    return room;
+  }
+
+  /** Everyone who plays (and is ranked): bots and people who are not watching. */
+  playing(room: HalliRoom): HalliPlayer[] {
+    return room.players.filter((p) => !p.spectator);
+  }
+
+  spectators(room: HalliRoom): HalliPlayer[] {
+    return room.players.filter((p) => p.spectator);
   }
 
   private removeMember(room: HalliRoom, uid: string): void {
@@ -180,7 +214,12 @@ export class HalliRooms {
       room.status = 'CLOSED';
       return;
     }
-    if (room.hostUid === uid) room.hostUid = humans[0]!.uid;
+    if (room.hostUid === uid) {
+      // the host always plays: a player takes over if there is one, otherwise a spectator, who then plays
+      const next = humans.find((p) => !p.spectator) ?? humans[0]!;
+      next.spectator = false;
+      room.hostUid = next.uid;
+    }
     this.touch(room);
   }
 
@@ -197,7 +236,7 @@ export class HalliRooms {
   start(sid: string): HalliRoom {
     const { room } = this.needHost(sid);
     if (room.status === 'PLAYING') throw new HalliError('ALREADY_PLAYING', '遊戲已經開始');
-    if (room.players.length < MIN_PLAYERS) throw new HalliError('NOT_ENOUGH_PLAYERS', `至少需要 ${MIN_PLAYERS} 位玩家才能開始`);
+    if (this.playing(room).length < MIN_PLAYERS) throw new HalliError('NOT_ENOUGH_PLAYERS', `至少需要 ${MIN_PLAYERS} 位玩家才能開始（觀戰不算）`);
     for (const p of room.players) {
       p.score = 0;
       p.cooldownUntil = 0;
@@ -242,8 +281,9 @@ export class HalliRooms {
   }
 
   slap(sid: string, turn: unknown): HalliRoom {
-    const { room, uid } = this.need(sid);
+    const { room, uid, player } = this.need(sid);
     if (room.status !== 'PLAYING') throw new HalliError('NOT_PLAYING', '遊戲尚未開始');
+    if (player.spectator) throw new HalliError('SPECTATOR', '觀戰中不能拍牌');
     if (typeof turn === 'number' && turn !== room.turn) return room; // a slap that left before the next card: it does not count for either
     this.doSlap(room, uid);
     return room;
@@ -277,8 +317,9 @@ export class HalliRooms {
       room.status = 'FINISHED';
       room.nextDealAt = null;
       room.botPlans = [];
-      const top = Math.max(...room.players.map((p) => p.score));
-      const winners = room.players.filter((p) => p.score === top).map((p) => p.nickname);
+      const ranked = this.playing(room);
+      const top = Math.max(...ranked.map((p) => p.score));
+      const winners = ranked.filter((p) => p.score === top).map((p) => p.nickname);
       room.result = `遊戲結束！${winners.join('、')} 以 ${top} 分獲勝`;
       this.touch(room);
       return;
@@ -301,7 +342,7 @@ export class HalliRooms {
     for (const p of room.players) {
       if (!p.isBot) continue;
       const go = match ? this.rng() < 0.9 : this.rng() < (joker ? 0.08 : 0.04);
-      if (go) room.botPlans.push({ uid: p.uid, at: t + 450 + Math.floor(this.rng() * 1500) });
+      if (go) room.botPlans.push({ uid: p.uid, at: t + 400 + Math.floor(this.rng() * 700) }); // 0.4–1.1 s: inside one card's time
     }
   }
 
@@ -339,8 +380,10 @@ export class HalliRooms {
       serverNow: this.now(),
       minPlayers: MIN_PLAYERS,
       maxPlayers: MAX_PLAYERS,
+      maxSpectators: MAX_SPECTATORS,
+      spectator: !!me?.spectator,
       players: room.players.map((p) => ({
-        uid: p.uid, nickname: p.nickname, score: p.score, isBot: p.isBot, isHost: p.uid === room.hostUid,
+        uid: p.uid, nickname: p.nickname, score: p.score, isBot: p.isBot, isHost: p.uid === room.hostUid, spectator: p.spectator,
         connected: p.isBot || isConnected(p.sid),
       })),
       turn: room.turn,
@@ -373,7 +416,7 @@ export class HalliRooms {
   // ---- helpers --------------------------------------------------------------------------------
 
   private newPlayer(uid: string, nickname: string, sid: string | null, isBot: boolean): HalliPlayer {
-    return { uid, nickname, sid, isBot, score: 0, cooldownUntil: 0 };
+    return { uid, nickname, sid, isBot, spectator: false, score: 0, cooldownUntil: 0 };
   }
 
   private touch(room: HalliRoom): void {

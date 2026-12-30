@@ -12,9 +12,12 @@
 </head>
 
 <body>
+    <div id="ceremony" class="ceremony" aria-hidden="true" hidden><span class="glow"></span><span
+            class="beam beam-left"></span><span class="beam beam-right"></span></div>
+    <canvas id="confetti" class="confetti" aria-hidden="true" hidden></canvas>
     <div id="conn" class="conn" hidden>連線中斷，重新連線中…</div>
     <main class="wrap" id="app">
-        <header><span class="tag">PARTY GAME · 2026</span>
+        <header><div class="headline"><span class="tag">PARTY GAME · 2026</span><button class="sound-toggle" type="button">🔊</button></div>
             <h1>火眼金睛<span>心臟病</span></h1>
             <p>眼睛睜大，手指準備好。</p>
         </header>
@@ -29,8 +32,9 @@
             <a class="back-lobby" href="/lobby/" data-nav="out">回遊戲大廳</a>
         </section>
         <section id="game" hidden>
-            <div class="roomline"><span>ROOM <b id="room"></b></span><button class="link" id="leave">離開房間</button></div>
+            <div class="roomline"><span>ROOM <b id="room"></b><span id="watchTag" class="watch-tag" hidden>👀 觀戰中</span></span><span class="roomline-actions"><button class="sound-toggle" type="button">🔊</button><button class="link" id="leave">離開房間</button></span></div>
             <section class="panel lobby" id="lobby">
+                <div id="bigCode" class="big-code" hidden><span>輸入房號加入</span><b id="bigCodeNum"></b></div>
                 <div class="eyebrow">READY TO PLAY</div>
                 <h2>好朋友集合！</h2>
                 <p class="muted">請朋友開啟相同網址，輸入你分享的房號。</p><button id="copyCode" class="copy-code"
@@ -45,7 +49,10 @@
                     <div class="counter"><span class="cardlabel">數到</span><strong id="count">–</strong><span
                             class="counter-note">1 → 13</span></div>
                     <div class="dealt"><span class="cardlabel">出牌</span>
-                        <div class="card current" id="current">?</div>
+                        <div class="pile">
+                            <div class="card under" id="under" aria-hidden="true" hidden></div>
+                            <div class="card current" id="current">?</div>
+                        </div>
                     </div>
                     <div aria-hidden="true"></div>
                     <div id="ready" class="ready" aria-live="assertive" hidden></div>
@@ -56,15 +63,20 @@
                 <div id="result" class="result" aria-live="polite"></div>
                 <div id="slapResults" class="slap-results" aria-live="polite" hidden></div>
             </section>
-            <section class="panel scores">
+            <section class="panel scores" id="scores">
+                <div id="champion" class="champion" hidden></div>
                 <div class="scorehead">
-                    <h2>排行榜</h2><span>LEADERBOARD</span>
+                    <h2 id="rankTitle">RANK 5</h2><span id="rankSub">排行榜前五名</span>
                 </div>
                 <div id="ranking"></div><button id="restart" class="primary" hidden>再玩一次 →</button>
+                <p id="finalWait" class="small final-wait" hidden>等待房主開始下一局…</p>
+                <div id="finalSeats" class="final-seats" hidden><div class="seats-title">下一局觀戰設定</div>
+                    <div id="finalSeatList" class="players seat-list"></div>
+                </div>
             </section>
         </section>
         <section class="rules"><b>玩法很簡單</b>
-            <p>每 2.5 秒出一張牌，數字從 1 數到 13 後重新開始。數字與牌面點數相同時，第 1 名得 10 分，第 2 名得 5 分，第 3 名得 1 分，其餘不得分；每人每張牌只計一次。拍錯或拍到鬼牌 −3 分，並暫停
+            <p>每 1.2 秒出一張牌，數字從 1 數到 13 後重新開始。數字與牌面點數相同時，第 1 名得 10 分，第 2 名得 5 分，第 3 名得 1 分，其餘不得分；每人每張牌只計一次。拍錯或拍到鬼牌 −3 分，並暫停
                 2 秒。A＝1、J＝11、Q＝12、K＝13。共 41 張牌（40 張一般牌＋1 張隨機鬼牌），最高分獲勝！</p>
         </section>
         <div id="message" role="alert" aria-live="polite"></div>
