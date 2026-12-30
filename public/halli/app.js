@@ -1,5 +1,5 @@
 'use strict';
-// 火眼金睛心臟病 — a card every 3 seconds while everybody counts 1 → 13; slap when the count matches the card.
+// 火眼金睛心臟病 — a card every 1.2 seconds while everybody counts 1 → 13; slap when the count matches the card.
 // The server (WebSocket /ws/halli) is the authority for the deck, the clock and the scores; this page only shows them.
 const $ = id => document.getElementById(id);
 
@@ -90,10 +90,11 @@ $('restart').onclick = () => send({ t: 'start' });
 // so the button stays down until the next card (or until the server turns the slap away).
 let slappedTurn = 0;
 function slap() {
-    if (!state || state.status !== 'PLAYING' || !state.card || slappedTurn === state.turn || nowMs() < state.cooldownUntil) return;
+    if (!state || state.spectator || state.status !== 'PLAYING' || !state.card || slappedTurn === state.turn || nowMs() < state.cooldownUntil) return;
     if (!send({ t: 'slap', turn: state.turn })) return;
     slappedTurn = state.turn;
-    navigator.vibrate?.(30);
+    playSlap();
+    buzz();
     const b = $('slap');
     b.classList.add('is-slapped');
     b.classList.remove('pop');
@@ -102,6 +103,113 @@ function slap() {
 }
 $('slap').addEventListener('pointerdown', (e) => { if (e.button === 0) slap(); });
 $('slap').onclick = slap; // the keyboard (Enter / Space); a touch already slapped on pointerdown, so this does nothing then
+
+// ---- sound ------------------------------------------------------------------------------------------------------
+// Background music from the moment this page opens until it is left: entering a room, playing and 「再玩一次」 all happen
+// on this same page, so the music never stops, and it loops forever. Every slap plays one hand clap. Both are played
+// through the Web Audio API: the clap starts with no delay, the music loops without a gap (the silence at the ends of
+// the file is skipped), and the volume works on iPhones too. Browsers only allow sound once the person has touched the
+// page, so it starts at the first touch, click or key (if the browser allows it earlier, it starts at once).
+// The 🔊 button mutes and unmutes everything; the choice is remembered on this device.
+const SOUND_KEY = 'halli-sound';
+const BGM_VOLUME = .2; // the music stays in the background
+const CLAP_VOLUME = 1.6; // the clap stands out above it
+const DUCK = .35; // and the music dips to this share of its volume for a moment while it plays
+const BGM_LOOP = { start: .35, end: 88.33 }; // seconds: where the music really starts and ends in bgm.mp3
+let soundOn = localStorage.getItem(SOUND_KEY) !== 'off';
+let audio = null;
+let master = null;
+let bgmGain = null;
+let clapBuf = null;
+let bgmBuf = null;
+let bgmSrc = null;
+
+async function load(url) {
+    const data = await (await fetch(url)).arrayBuffer();
+    return audio.decodeAudioData(data);
+}
+
+function startAudio() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!audio) {
+        audio = new AC();
+        master = audio.createGain();
+        master.gain.value = soundOn ? 1 : 0;
+        master.connect(audio.destination);
+        bgmGain = audio.createGain();
+        bgmGain.gain.value = BGM_VOLUME;
+        bgmGain.connect(master);
+        load('/halli/sound/clap.wav').then(b => { clapBuf = b; }).catch(() => {});
+        load('/halli/sound/bgm.mp3').then(b => { bgmBuf = b; startMusic(); }).catch(() => {});
+    }
+    if (audio.state !== 'running') audio.resume().then(startMusic, () => {});
+    startMusic();
+}
+
+function startMusic() {
+    if (bgmSrc || !bgmBuf || audio.state !== 'running') return;
+    bgmSrc = audio.createBufferSource();
+    bgmSrc.buffer = bgmBuf;
+    bgmSrc.loop = true;
+    bgmSrc.loopStart = BGM_LOOP.start;
+    bgmSrc.loopEnd = Math.min(BGM_LOOP.end, bgmBuf.duration);
+    bgmSrc.connect(bgmGain);
+    bgmSrc.start(0, BGM_LOOP.start);
+}
+
+startAudio(); // (most browsers keep it waiting for the first touch)
+for (const type of ['pointerdown', 'touchend', 'click', 'keydown']) document.addEventListener(type, startAudio, true);
+
+function playSlap() {
+    if (!clapBuf || audio.state !== 'running') return;
+    const t = audio.currentTime;
+    const src = audio.createBufferSource();
+    src.buffer = clapBuf;
+    const gain = audio.createGain();
+    gain.gain.value = CLAP_VOLUME;
+    src.connect(gain).connect(master);
+    src.start(t);
+    bgmGain.gain.cancelScheduledValues(t);
+    bgmGain.gain.setTargetAtTime(BGM_VOLUME * DUCK, t, .01);
+    bgmGain.gain.setTargetAtTime(BGM_VOLUME, t + .18, .08);
+}
+
+// A short buzz with every slap. Android phones have the Vibration API. iPhones do not, but on iOS 18 and later Safari
+// gives a light haptic tap whenever a switch (<input type="checkbox" switch>) is flipped, so a hidden one is flipped.
+// Older iPhones and computers simply do not buzz.
+const hapticSwitch = (() => {
+    if (navigator.vibrate) return null;
+    const label = document.createElement('label');
+    label.className = 'haptic';
+    label.setAttribute('aria-hidden', 'true');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.setAttribute('switch', '');
+    input.tabIndex = -1;
+    label.append(input);
+    document.body.append(label);
+    return label;
+})();
+function buzz() {
+    if (navigator.vibrate) navigator.vibrate(40);
+    else hapticSwitch?.click();
+}
+
+function renderSoundButtons() {
+    for (const b of document.querySelectorAll('.sound-toggle')) {
+        b.textContent = soundOn ? '🔊' : '🔇';
+        b.setAttribute('aria-label', soundOn ? '關閉聲音' : '開啟聲音');
+        b.setAttribute('aria-pressed', String(!soundOn));
+    }
+}
+for (const b of document.querySelectorAll('.sound-toggle')) b.addEventListener('click', () => {
+    soundOn = !soundOn;
+    localStorage.setItem(SOUND_KEY, soundOn ? 'on' : 'off');
+    if (master) master.gain.setTargetAtTime(soundOn ? 1 : 0, audio.currentTime, .02);
+    renderSoundButtons();
+});
+renderSoundButtons();
 
 // ---- the card --------------------------------------------------------------------------------------------------
 const faceCardNames = { A: 'ACE', J: 'JACK', Q: 'QUEEN', K: 'KING' };
@@ -214,26 +322,29 @@ function renderRanking(s) {
     document.body.classList.add('in-game');
     document.body.classList.toggle('in-play', s.status !== 'LOBBY');
     const ranking = $('ranking');
-    const players = [...s.players].sort((a, b) => b.score - a.score);
+    const players = s.players.filter(p => !p.spectator).sort((a, b) => b.score - a.score); // spectators are not ranked
     const topScore = players[0]?.score;
     const hasLeader = players.length > 1 && topScore > players[players.length - 1].score;
+    const finished = s.status === 'FINISHED';
     const list = document.createElement('div');
     list.className = 'ranking-list';
     let place = 0;
     let previousScore;
 
-    const LEADERBOARD_SIZE = 5; // only the top five are listed
+    const LEADERBOARD_SIZE = finished || s.spectator ? Infinity : 5; // the top five on a player's phone; everybody in the final result and on the big screen
     for (const [index, player] of players.entries()) {
         if (index >= LEADERBOARD_SIZE) break;
         if (index === 0 || player.score !== previousScore) place = index + 1;
         previousScore = player.score;
-        const isLeader = hasLeader && player.score === topScore;
+        const isChampion = finished && player.score === topScore;
+        const isLeader = !finished && hasLeader && player.score === topScore;
         const row = document.createElement('div');
-        row.className = `ranking-row${isLeader ? ' is-leader' : ''}`;
+        row.className = `ranking-row${isLeader ? ' is-leader' : ''}${isChampion ? ' is-champion' : ''}`;
+        if (finished) row.style.setProperty('--i', String(index)); // the rows come in one after another
 
         const placeBadge = document.createElement('span');
         placeBadge.className = 'ranking-place';
-        placeBadge.textContent = String(place);
+        placeBadge.textContent = isChampion ? '🏆' : String(place);
 
         const identity = document.createElement('span');
         identity.className = 'ranking-player';
@@ -265,6 +376,110 @@ function renderRanking(s) {
         list.append(row);
     }
     ranking.replaceChildren(list);
+    $('rankTitle').textContent = finished ? '最終排名' : s.spectator ? '即時排名' : 'RANK 5';
+    $('rankSub').textContent = finished ? 'FINAL RESULT' : s.spectator ? 'LIVE RANKING' : '排行榜前五名';
+    renderChampion(s, players, finished);
+}
+
+function renderChampion(s, players, finished) {
+    const el = $('champion');
+    el.hidden = !finished || !players.length;
+    if (el.hidden) return;
+    const top = players[0].score;
+    const champions = players.filter(p => p.score === top);
+    const crown = document.createElement('div');
+    crown.className = 'champion-crown';
+    crown.textContent = '🏆';
+    const label = document.createElement('div');
+    label.className = 'champion-label';
+    label.textContent = champions.length > 1 ? `並列冠軍 · CHAMPIONS` : '冠軍 · CHAMPION';
+    const names = document.createElement('div');
+    names.className = `champion-names${champions.length > 2 ? ' is-many' : ''}`;
+    names.textContent = champions.map(p => p.nickname + (p.uid === s.me ? '（你）' : '')).join('、');
+    const score = document.createElement('div');
+    score.className = 'champion-score';
+    score.textContent = `${top} 分`;
+    el.replaceChildren(crown, label, names, score);
+}
+
+// ---- the award ceremony ------------------------------------------------------------------------------------------
+// When a game ends, the card and the slap button make way and the leaderboard rises from the bottom of the screen to
+// show the final result; behind it two spotlights sweep and a warm glow lights up, and confetti falls over everything.
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let lastStatus = null;
+
+function renderCeremony(s, update) {
+    const finished = s.status === 'FINISHED';
+    const rising = finished && lastStatus === 'PLAYING' && !reduceMotion.matches;
+    lastStatus = s.status;
+    const panel = $('scores');
+    const before = rising ? panel.getBoundingClientRect().top : 0;
+    document.body.classList.toggle('is-finished', finished);
+    $('ceremony').hidden = !finished;
+    update();
+    if (rising) {
+        const after = panel.getBoundingClientRect().top;
+        panel.animate([{ transform: `translateY(${before - after}px)` }, { transform: 'none' }], { duration: 900, easing: 'cubic-bezier(.18,.85,.25,1)' });
+    }
+    if (finished && (rising || !confettiRunning)) startConfetti(rising ? 5000 : 2500);
+    if (!finished) stopConfetti();
+}
+
+const CONFETTI_COLORS = ['#ffd76a', '#ffb44f', '#ee5c48', '#ff8fb1', '#fff6e7', '#7fd1c7', '#b28dff'];
+let confettiRunning = false;
+let confettiFrame = 0;
+let confettiPieces = [];
+let confettiUntil = 0;
+
+function startConfetti(ms) {
+    if (reduceMotion.matches) return;
+    const canvas = $('confetti');
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = innerWidth * dpr;
+    canvas.height = innerHeight * dpr;
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const piece = (y) => ({
+        x: Math.random() * innerWidth, y, w: 6 + Math.random() * 6, h: 9 + Math.random() * 8,
+        vy: 1.6 + Math.random() * 2.4, vx: -.6 + Math.random() * 1.2, sway: Math.random() * Math.PI * 2,
+        rot: Math.random() * Math.PI, vr: -.12 + Math.random() * .24,
+        color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
+    });
+    confettiPieces = Array.from({ length: Math.round(Math.min(110, innerWidth / 4)) }, () => piece(-Math.random() * innerHeight));
+    confettiUntil = performance.now() + ms;
+    canvas.hidden = false;
+    if (confettiRunning) return;
+    confettiRunning = true;
+    const tick = (now) => {
+        ctx.clearRect(0, 0, innerWidth, innerHeight);
+        if (now < confettiUntil && confettiPieces.length < 150 && Math.random() < .45) confettiPieces.push(piece(-20));
+        for (const p of confettiPieces) {
+            p.sway += .05;
+            p.x += p.vx + Math.sin(p.sway) * .8;
+            p.y += p.vy;
+            p.rot += p.vr;
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.rot);
+            ctx.scale(1, Math.cos(p.sway * 1.7)); // the flutter: it turns over as it falls
+            ctx.fillStyle = p.color;
+            ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+            ctx.restore();
+        }
+        confettiPieces = confettiPieces.filter(p => p.y < innerHeight + 20);
+        if (confettiPieces.length) confettiFrame = requestAnimationFrame(tick);
+        else stopConfetti();
+    };
+    confettiFrame = requestAnimationFrame(tick);
+}
+
+function stopConfetti() {
+    cancelAnimationFrame(confettiFrame);
+    confettiRunning = false;
+    confettiPieces = [];
+    const canvas = $('confetti');
+    canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+    canvas.hidden = true;
 }
 
 // Before the first card: 「預備～」, then 「開始！」 for the last second, timed by the server's clock so every phone
@@ -287,30 +502,99 @@ function renderReady(s) {
     if (!go) readyTimer = setTimeout(() => { if (state) renderReady(state); }, left - GO_MS + 10);
 }
 
+// The dealt cards make a pile: each new card drops onto the table from above, as if someone put it down, and the one
+// before it stays underneath, peeking out. Each card lands at its own slight angle (the same on every phone).
+let shownTurn = 0;
+let shownCard = null;
+const tilt = turn => ((turn * 7) % 9) - 4; // -4 … 4 degrees
+function renderPile(s) {
+    const current = $('current');
+    const under = $('under');
+    if (s.status === 'LOBBY' || !s.turn) {
+        shownTurn = 0;
+        shownCard = null;
+        under.hidden = true;
+        current.classList.remove('deal');
+        current.style.setProperty('--tilt', '0deg');
+        card(current, null);
+        return;
+    }
+    if (s.turn !== shownTurn) {
+        if (shownCard && s.turn === shownTurn + 1) {
+            card(under, shownCard);
+            under.style.setProperty('--tilt', tilt(shownTurn) + 'deg');
+            under.hidden = false;
+        } else under.hidden = true; // (joined or came back in the middle: no card under this one yet)
+        current.style.setProperty('--tilt', tilt(s.turn) + 'deg');
+        current.classList.remove('deal');
+        void current.offsetWidth; // restart the animation
+        current.classList.add('deal');
+        shownTurn = s.turn;
+        shownCard = s.card;
+    }
+    card(current, s.card);
+}
+
+// The people in the room: players first (n / 10), then spectators. The host can move a person (not a bot, not the
+// host) between the two, in the waiting room and between games.
+function renderSeats(container, s, host, compact = false) {
+    const chip = (p) => {
+        const el = document.createElement('span');
+        el.className = `pill${p.spectator ? ' is-watching' : ''}`;
+        el.textContent = (p.spectator ? '👀 ' : '') + p.nickname + (p.isBot ? ' 🤖' : '') + (p.isHost ? ' 👑' : '') + (p.uid === s.me ? '（你）' : '') + (p.connected ? '' : '（離線）');
+        if (host && !p.isBot && !p.isHost) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'seat-toggle';
+            b.textContent = p.spectator ? '改為參賽' : '設為觀戰';
+            b.onclick = () => send({ t: 'setSpectator', uid: p.uid, on: !p.spectator });
+            el.append(b);
+        }
+        return el;
+    };
+    const players = s.players.filter(p => !p.spectator);
+    const watchers = s.players.filter(p => p.spectator);
+    const heading = (text) => { const h = document.createElement('div'); h.className = 'seats-heading'; h.textContent = text; return h; };
+    const items = compact ? s.players.filter(p => !p.isBot).map(chip) : [heading(`玩家 ${players.length} / ${s.maxPlayers}`), ...players.map(chip)];
+    if (!compact && watchers.length) items.push(heading(`觀戰 ${watchers.length}`), ...watchers.map(chip));
+    container.replaceChildren(...items);
+}
+
+// On the big screen nobody slaps, so it claps along whenever somebody gets a card right.
+let heardSlaps = { turn: 0, n: 0 };
+function clapForOthers(s) {
+    const n = Array.isArray(s.slaps) ? s.slaps.length : 0;
+    if (s.spectator && s.status === 'PLAYING' && s.turn === heardSlaps.turn && n > heardSlaps.n) playSlap();
+    heardSlaps = { turn: s.turn, n };
+}
+
 function render(s) {
     $('entry').hidden = true;
     $('game').hidden = false;
     $('room').textContent = s.roomId;
     const host = s.hostUid === s.me;
     const finished = s.status === 'FINISHED';
-    const enough = s.players.length >= s.minPlayers;
+    const playing = s.players.filter(p => !p.spectator);
+    const enough = playing.length >= s.minPlayers;
+    document.body.classList.toggle('is-spectator', !!s.spectator);
+    $('watchTag').hidden = !s.spectator;
+    $('bigCode').hidden = !s.spectator;
+    $('bigCodeNum').textContent = s.roomId;
     $('lobby').hidden = s.status !== 'LOBBY';
     $('board').hidden = s.status === 'LOBBY';
     $('addBot').hidden = !host;
-    $('addBot').disabled = botBusy || s.players.length >= s.maxPlayers;
+    $('addBot').disabled = botBusy || playing.length >= s.maxPlayers;
     $('start').hidden = !host;
     $('start').disabled = !enough;
-    $('wait').textContent = host ? (enough ? '人到齊後，由房主開始遊戲' : `至少需要 ${s.minPlayers} 位玩家才能開始`) : '等待房主開始遊戲…';
-    $('lobbyPlayers').replaceChildren(...s.players.map(p => {
-        const el = document.createElement('span');
-        el.className = 'pill';
-        el.textContent = p.nickname + (p.isBot ? ' 🤖' : ' ') + (p.isHost ? ' 👑' : '') + (p.uid === s.me ? '（你）' : '') + (p.connected ? '' : '（離線）');
-        return el;
-    }));
+    $('wait').textContent = host ? (enough ? '人到齊後，由房主開始遊戲' : `至少需要 ${s.minPlayers} 位玩家才能開始（觀戰不算）`) : s.spectator ? '你在觀戰，等待房主開始遊戲…' : '等待房主開始遊戲…';
+    renderSeats($('lobbyPlayers'), s, host);
+    $('finalSeats').hidden = !(finished && host && s.players.some(p => !p.isBot && !p.isHost));
+    if (!$('finalSeats').hidden) renderSeats($('finalSeatList'), s, host, true);
     $('progress').textContent = finished ? '遊戲結束' : `第 ${s.turn} / ${s.totalTurns} 張`;
-    $('clock').textContent = finished ? '看看誰是反應王！' : '準備好搶拍';
+    $('clock').textContent = finished ? '看看誰是反應王！' : s.spectator ? '' : '準備好搶拍';
+    clapForOthers(s);
     $('count').textContent = s.count ?? '–';
-    card($('current'), s.card);
+    renderPile(s);
     const cooling = nowMs() < s.cooldownUntil;
     if (s.status !== 'PLAYING' || slappedTurn !== s.turn) slappedTurn = 0; // a new card: the button comes back up
     $('slap').disabled = s.status !== 'PLAYING' || !s.card || cooling;
@@ -320,8 +604,11 @@ function render(s) {
     $('result').textContent = s.result || (finished ? '遊戲結束！' : ' ');
     renderReady(s);
     renderSlaps(s);
-    renderRanking(s);
-    $('restart').hidden = !(host && finished);
+    renderCeremony(s, () => {
+        renderRanking(s);
+        $('restart').hidden = !(host && finished);
+        $('finalWait').hidden = !(finished && !host);
+    });
 }
 
 connect();
