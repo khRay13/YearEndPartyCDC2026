@@ -66,6 +66,7 @@ $('code').oninput = (e) => { e.target.value = e.target.value.replace(/\D/g, '').
 function nickname() { const n = $('name').value.trim(); localStorage.setItem('nick', n); return n; }
 $('create').onclick = () => send({ t: 'create', nickname: nickname() });
 $('join').onclick = () => send({ t: 'join', roomId: $('code').value.trim(), nickname: nickname() });
+$('watch').onclick = () => send({ t: 'join', roomId: $('code').value.trim(), nickname: nickname() || '觀眾', watch: true });
 $('copyCode').onclick = async () => {
     if (!state) return;
     try {
@@ -556,7 +557,7 @@ function renderSeats(container, s, host, compact = false) {
     const watchers = s.players.filter(p => p.spectator);
     const heading = (text) => { const h = document.createElement('div'); h.className = 'seats-heading'; h.textContent = text; return h; };
     const items = compact ? s.players.filter(p => !p.isBot).map(chip) : [heading(`玩家 ${players.length} / ${s.maxPlayers}`), ...players.map(chip)];
-    if (!compact && watchers.length) items.push(heading(`觀戰 ${watchers.length}`), ...watchers.map(chip));
+    if (!compact && watchers.length) items.push(heading(`觀戰 ${watchers.length}（不佔玩家名額）`), ...watchers.map(chip));
     container.replaceChildren(...items);
 }
 

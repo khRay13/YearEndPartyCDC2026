@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-Hant" style="--ld-bg:#fff0b3">
+
+<head>
+    <meta charset="utf-8">
+    <script>document.documentElement.classList.add('loading')</script>
+    <link rel="stylesheet" href="/loading.css">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#fff0b3">
+    <title>翻牌對對碰</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@900&display=swap">
+    <link rel="stylesheet" href="/pairgame/style.css">
+</head>
+
+<body>
+    <canvas id="confetti" class="confetti" aria-hidden="true" hidden></canvas>
+    <div id="conn" class="conn" hidden>連線中斷，重新連線中…</div>
+    <main class="wrap" id="app">
+        <section id="entry">
+            <div class="entry-top"><button class="sound-toggle" type="button">🔊</button></div>
+            <div class="hero-cards" aria-hidden="true"><i></i><i></i></div>
+            <h1>翻牌對對碰</h1>
+            <p class="lead">同一副牌，大家同時翻。看誰記得牢、配得快！</p>
+            <div class="panel">
+                <label>你的暱稱<input id="name" maxlength="12" placeholder="怎麼稱呼你？" autocomplete="nickname"></label>
+                <button id="create" class="primary" type="button">建立房間</button>
+                <div class="divider">或加入朋友的房間</div>
+                <div class="join-row"><input id="code" inputmode="numeric" maxlength="6" placeholder="6 位數房號" aria-label="6 位數房號"><button id="join" class="secondary" type="button">加入</button><button id="watch" class="secondary outline" type="button">觀戰</button></div>
+                <p class="muted join-note">電視或只想看的人按「觀戰」，不佔玩家名額。</p>
+            </div>
+            <div class="rules">
+                <p>2–10 人同房，共三回合：4 對、5 對、8 對。開場先偷看 1、3、5 秒，再翻出兩張一樣的牌。</p>
+                <p>每對 10 分，連續配對每次多 5 分，最高 30 分。翻錯不扣分，但連擊會中斷。全部配完，剩下幾秒就加幾分。</p>
+            </div>
+            <a class="back-lobby" href="/lobby/" data-nav="out">回遊戲大廳</a>
+        </section>
+
+        <section id="game" hidden>
+            <div class="roomline"><span>房號 <b id="room"></b><span id="watchTag" class="watch-tag" hidden>觀戰中</span></span><span class="roomline-actions"><button class="sound-toggle" type="button">🔊</button><button class="link" id="leave" type="button">離開房間</button></span></div>
+
+            <section id="lobby" class="panel">
+                <div id="bigCode" class="big-code" hidden><span>輸入房號加入</span><b id="bigCodeNum"></b></div>
+                <h2>等大家進房</h2>
+                <p class="muted">請朋友開啟相同網址，輸入你分享的房號。</p>
+                <button id="copyCode" class="link" type="button">複製房號</button>
+                <div class="themes"></div>
+                <div id="lobbyPlayers" class="players"></div>
+                <button id="addBot" class="secondary" type="button">加入電腦玩家</button>
+                <button id="start" class="primary" type="button">開始遊戲</button>
+                <p class="muted center" id="wait"></p>
+            </section>
+
+            <section id="play" hidden>
+                <div id="race" class="race" aria-label="目前排名"></div>
+                <div class="hud"><span id="roundName"></span><b id="secs"></b><span class="my-score"><b id="myScore">0</b> 分</span></div>
+                <div class="timebar" aria-hidden="true"><i id="timefill"></i></div>
+                <div class="table" id="table">
+                    <div id="board" class="board"></div>
+                    <div id="combo" class="combo" aria-hidden="true"></div>
+                    <div id="stage" class="stage" hidden>
+                        <div id="standings" class="standings"></div>
+                        <div class="arena"><div id="announce" class="announce" aria-live="polite"></div><div id="tables" class="tables"></div></div>
+                    </div>
+                    <div id="cover" class="cover" aria-live="polite" hidden></div>
+                </div>
+                <div id="status" class="status" aria-live="polite"></div>
+            </section>
+
+            <section id="final" class="panel" hidden>
+                <div id="champion" class="champion"></div>
+                <div id="finalRecap" hidden></div>
+                <div id="finalRanking"></div>
+                <div id="finalHost" hidden>
+                    <div class="themes"></div>
+                    <div id="finalSeats" class="players"></div>
+                </div>
+                <button id="restart" class="primary" type="button">再玩一次</button>
+                <p id="finalWait" class="muted center">等待房主開始下一局…</p>
+            </section>
+        </section>
+    </main>
+    <div class="rush" aria-hidden="true"></div>
+    <div id="message" role="alert" aria-live="polite"></div>
+    <script src="/nav.js" defer></script>
+    <script src="/pairgame/app.js"></script>
+    <script src="/pairgame/stage.js"></script>
+</body>
+
+</html>

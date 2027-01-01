@@ -10,6 +10,7 @@
     "rwd": "node test/e2e/rwd-check.mjs",
     "stability": "node test/e2e/stability-check.mjs",
     "drawcheck": "node test/e2e/draw-check.mjs",
+    "pairart": "node scripts/make-pair-art.mjs",
     "drawref": "node scripts/make-draw-ref.mjs"
   },
   "dependencies": {

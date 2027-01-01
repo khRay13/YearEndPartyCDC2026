@@ -28,7 +28,8 @@
                     placeholder="怎麼稱呼你？" autocomplete="nickname"></label><button id="create" class="primary">建立房間
                 →</button>
             <div class="divider">或加入朋友的房間</div><label>6 位數房號<input id="code" inputmode="numeric" maxlength="6"
-                    placeholder="輸入房號"></label><button id="join" class="secondary">加入房間</button>
+                    placeholder="輸入房號"></label><div class="join-row"><button id="join" class="secondary">加入房間</button><button id="watch" class="secondary watch-btn" type="button">觀戰</button></div>
+            <p class="muted join-note">電視或只想看的人按「觀戰」，不佔玩家名額。</p>
             <a class="back-lobby" href="/lobby/" data-nav="out">回遊戲大廳</a>
         </section>
         <section id="game" hidden>

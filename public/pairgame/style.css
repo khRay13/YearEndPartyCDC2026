@@ -1,0 +1,259 @@
+/* 翻牌對對碰: a pale yellow table, teal patterned card backs, white card faces, coral for what matters. */
+:root {
+    --table: #fff0b3;
+    --panel: #fffaf0;
+    --line: #e3cb80;
+    --text: #3a2a1c;
+    --soft: #6f5a38;
+    --accent: #b83a1b;
+    --fill: #f0a024;
+    --teal: #1d7672;
+    --teal-deep: #11524f;
+    --face: #fff;
+    font-family: 'Noto Sans TC', system-ui, sans-serif;
+    color: var(--text);
+    background: var(--table)
+}
+
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--table); overflow-x: hidden }
+/* the shared loading ring, readable on yellow */
+html.loading::after { border-color: #1d767233; border-top-color: var(--teal) }
+html.loading::before { color: var(--teal) }
+.wrap { max-width: 520px; margin: auto; padding: 16px 18px 40px }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; touch-action: manipulation; -webkit-tap-highlight-color: transparent }
+button:disabled { opacity: .45; cursor: not-allowed }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
+.muted { color: var(--soft); line-height: 1.6; margin: 0 }
+.center { text-align: center; margin-top: 12px }
+
+/* ---- entry ---- */
+.entry-top { display: flex; justify-content: flex-end }
+.hero-cards { display: flex; justify-content: center; margin: 4px 0 14px }
+.hero-cards i { width: 68px; height: 68px; display: grid; place-items: center; border-radius: 12px; background: url(/pairgame/back.svg) center / cover; box-shadow: 0 3px 0 var(--teal-deep); rotate: -9deg }
+.hero-cards i + i { rotate: 8deg; margin-left: -8px }
+h1 { margin: 0; text-align: center; font: 900 clamp(38px, 11vw, 54px)/1.15 'Noto Serif TC', serif; color: var(--accent) }
+.lead { text-align: center; margin: 8px 0 20px; line-height: 1.6 }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px }
+h2 { margin: 0 0 6px; font-size: 22px }
+label { display: block; font-size: 14px; font-weight: 700 }
+input { display: block; width: 100%; margin-top: 8px; padding: 13px; font: inherit; font-size: 16px; color: var(--text); background: #fff; border: 1px solid #b99c4b; border-radius: 10px }
+input::placeholder { color: #857349 }
+.primary, .secondary { display: block; width: 100%; min-height: 50px; margin-top: 14px; padding: 12px; border-radius: 10px; font-weight: 900; font-size: 17px }
+.primary { background: var(--accent); color: #fff }
+.secondary { background: var(--teal); color: #fff }
+.divider { text-align: center; color: var(--soft); font-size: 14px; margin: 18px 0 8px }
+.join-row { display: flex; gap: 10px }
+.join-row > * { margin: 0 }
+.join-row input { min-width: 0; flex: 1 }
+.join-row button { width: auto; flex: none; padding-inline: clamp(12px, 4.5vw, 22px) }
+.secondary.outline { background: none; color: var(--teal); box-shadow: inset 0 0 0 2px var(--teal) }
+.join-note { margin-top: 10px; font-size: 14px }
+.rules { margin: 18px 4px 6px; color: var(--soft); font-size: 14px; line-height: 1.7 }
+.rules p { margin: 0 0 8px }
+.back-lobby { display: block; text-align: center; padding: 12px; color: var(--text); text-underline-offset: 4px }
+
+/* ---- room line and waiting room ---- */
+.roomline { display: flex; justify-content: space-between; align-items: center; min-height: 40px; margin-bottom: 8px; color: var(--soft); font-size: 14px }
+.roomline b { color: var(--text); font-size: 18px; letter-spacing: .08em; font-variant-numeric: tabular-nums }
+.roomline-actions { display: flex; align-items: center; gap: 6px }
+.link { background: none; padding: 9px 4px; color: var(--accent); text-decoration: underline; text-underline-offset: 4px; font-size: 14px }
+.sound-toggle { width: 40px; height: 40px; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); font-size: 17px }
+.watch-tag { margin-left: 8px; padding: 3px 9px; border-radius: 99px; background: var(--teal); color: #fff; font-weight: 700; font-size: 12px }
+.big-code { text-align: center; margin-bottom: 16px }
+.big-code b { display: block; font-size: clamp(54px, 11vw, 130px); line-height: 1.1; letter-spacing: .06em; color: var(--accent) }
+.themes { margin: 14px 0 }
+.themes-title, .seats-heading { width: 100%; font-size: 14px; font-weight: 700; color: var(--soft); margin: 4px 0 8px }
+.theme-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+.theme-list button { min-height: 46px; padding: 8px; border-radius: 10px; border: 2px solid var(--line); background: var(--table); font-size: 14px; font-weight: 700 }
+.theme-list button[aria-pressed=true] { border-color: var(--accent); color: var(--accent) }
+.players { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0 }
+.pill { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 36px; padding: 5px 12px; border-radius: 99px; background: var(--table); font-size: 14px; overflow-wrap: anywhere }
+.pill.is-off { opacity: .55 }
+.seat-toggle { flex: none; padding: 5px 9px; border-radius: 99px; background: var(--teal); color: #fff; font-size: 12px }
+
+/* ---- playing: exactly one screen, the board takes what is left ---- */
+body.in-play { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden }
+.in-play .wrap { max-width: 900px; height: 100%; padding: 8px 12px max(8px, env(safe-area-inset-bottom)) }
+.in-play #game, .in-play #play { height: 100%; display: flex; flex-direction: column; min-height: 0 }
+.in-play .roomline { flex: none; margin-bottom: 4px }
+.in-play #play { flex: 1 }
+.race { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; max-width: 560px; width: 100%; margin: 0 auto }
+.racer { min-width: 0; padding: 5px 7px 7px; border-radius: 8px; background: var(--panel); font-size: 12px; line-height: 1.35 }
+.racer.is-me { box-shadow: inset 0 0 0 2px var(--accent) }
+.racer span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.racer b { display: block; font-size: 14px; font-variant-numeric: tabular-nums }
+.bar { display: block; height: 5px; margin-top: 3px; border-radius: 9px; background: var(--table); overflow: hidden }
+.bar i { display: block; height: 100%; background: var(--teal); transform-origin: 0 50%; transition: transform .3s }
+.hud { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; max-width: 560px; width: 100%; margin: 8px auto 4px; font-size: 14px }
+.hud > b { font-size: 24px; line-height: 1; font-variant-numeric: tabular-nums }
+.hud > b.is-low { color: #c8201a }
+.my-score { text-align: right }
+.my-score b { font-size: 20px; color: var(--accent); font-variant-numeric: tabular-nums }
+.timebar { flex: none; height: 5px; max-width: 560px; width: 100%; margin: 0 auto 8px; border-radius: 9px; background: var(--panel); overflow: hidden }
+.timebar i { display: block; height: 100%; background: var(--fill); transform-origin: 0 50% }
+.table { flex: 1; min-height: 0; position: relative; display: grid; place-items: center }
+.board { display: grid; gap: var(--gap, 8px); border-radius: 14px }
+.status { flex: none; height: 32px; display: grid; place-items: center; font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden }
+
+/* ---- a card: two sides of one sheet ---- */
+.card { position: relative; width: var(--cell); height: var(--cell); padding: 0; background: none; perspective: 600px; user-select: none; -webkit-user-select: none; touch-action: none }
+.sheet { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .26s cubic-bezier(.3, .7, .3, 1) }
+.card.is-open .sheet { transform: rotateY(180deg) }
+.side { position: absolute; inset: 0; border-radius: 11%; backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: hidden; display: grid; place-items: center }
+.back { background: url(/pairgame/back.svg) center / cover; box-shadow: 0 3px 0 var(--teal-deep) }
+.face { background: var(--face); transform: rotateY(180deg); box-shadow: 0 3px 0 #cdb25f }
+.face img { display: block; pointer-events: none; -webkit-user-drag: none }
+.fit-contain .face img { width: 88%; max-height: 88%; object-fit: contain }
+.fit-contain .face img[src$='.svg'] { filter: drop-shadow(0 0 1px #0007) }
+.fit-cover .face img { width: 100%; height: 100%; object-fit: cover }
+.card:active:not(.is-open) .sheet { transform: scale(.95) }
+.card.is-miss { animation: shake .3s .24s }
+.card.is-hit { animation: hit .45s }
+.card.is-hit::after { content: ''; position: absolute; inset: 0; border-radius: 11%; border: 3px solid var(--fill); animation: ring .5s forwards; pointer-events: none }
+.card.is-matched .face { box-shadow: 0 0 0 3px var(--fill) }
+.card.is-matched .face img { opacity: .5; transition: opacity .4s .5s }
+@keyframes shake { 20%, 60% { transform: translateX(-4px) } 40%, 80% { transform: translateX(4px) } }
+@keyframes hit { 40% { transform: scale(1.13) } }
+@keyframes ring { to { transform: scale(1.5); opacity: 0 } }
+
+/* ---- combo: bigger and hotter as it grows ---- */
+.combo { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; pointer-events: none; z-index: 3; opacity: 0; font-weight: 900; line-height: 1; white-space: nowrap; -webkit-text-stroke: 8px #fffaf0; paint-order: stroke fill; filter: drop-shadow(0 3px 4px #3a2a1c66) }
+.combo b { font-size: calc(44px + var(--heat) * 7px); color: hsl(calc(32 - var(--heat) * 6) 90% 44%) }
+.combo span { margin-top: 8px; font-size: 24px }
+.combo.pop { animation: combo .95s cubic-bezier(.2, 1.5, .4, 1) }
+@keyframes combo { 0% { opacity: 0; transform: scale(.3) rotate(-8deg) } 22%, 60% { opacity: 1; transform: none } 100% { opacity: 0; transform: translateY(-46px) } }
+.board.is-hot { box-shadow: 0 0 0 6px hsl(calc(36 - var(--heat) * 7) 95% 52% / .5), 0 0 34px 8px hsl(calc(36 - var(--heat) * 7) 95% 50% / .6); transition: box-shadow .25s }
+.spark { position: absolute; z-index: 2; width: 9px; height: 9px; border-radius: 2px; pointer-events: none }
+
+/* ---- what covers the board: get ready, cleared, between rounds ---- */
+.cover { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 6px; text-align: center; background: #fff0b3f2; overflow-y: auto }
+.cover.is-clear { background: #fff0b3d9 }
+.cover h3 { margin: 0; font: 900 clamp(32px, 9vw, 52px)/1.2 'Noto Serif TC', serif; color: var(--accent) }
+.cover p { margin: 0; line-height: 1.6 }
+.countdown { font-size: 17px; font-weight: 700 }
+.countdown b { display: inline-block; min-width: 1.1em; font-size: 34px; line-height: 1.1; color: var(--accent); font-variant-numeric: tabular-nums }
+.cover .ranks { margin-top: 6px; gap: 5px }
+.cover .rank { padding-block: 3px }
+
+/* ---- rankings ---- */
+.ranks { width: 100%; max-width: 520px; display: grid; gap: 6px; text-align: left }
+.rank { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 10px; background: var(--panel) }
+.panel .rank { background: var(--table) }
+.rank.is-me { box-shadow: inset 0 0 0 2px var(--accent) }
+.rank > b:first-child { color: var(--accent); font-size: 18px; text-align: center }
+.rank .who { font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.rank small { display: block; color: var(--soft); font-weight: 400; font-size: 12px }
+.rank .pts { font-weight: 900; font-size: 18px; font-variant-numeric: tabular-nums; text-align: right }
+.champion { text-align: center; margin-bottom: 14px }
+.champion i { font-style: normal; font-size: 52px; line-height: 1.1; display: block }
+.champion b { display: block; font: 900 clamp(28px, 8vw, 46px)/1.25 'Noto Serif TC', serif; color: var(--accent); overflow-wrap: anywhere }
+
+#restart { position: sticky; bottom: 12px; box-shadow: 0 0 0 8px var(--panel) }
+
+/* ---- spectators: no cards (they would give the answers away), the race instead ---- */
+.is-spectator #race { display: none }
+.is-spectator .my-score { visibility: hidden }
+.live .rank { padding-block: clamp(5px, 1vh, 14px) }
+.live.ranks { max-width: 860px }
+
+/* ---- the big screen: standings on the left, everybody's table on the right ---- */
+.stage { position: absolute; inset: 0; display: grid; grid-template-columns: clamp(210px, 21vw, 420px) minmax(0, 1fr); gap: 1.4vw }
+.arena { min-width: 0; min-height: 0; display: flex; flex-direction: column }
+.announce { flex: none; height: 9vh; display: grid; place-items: center; font: 900 3vh/1 'Noto Sans TC', sans-serif; color: var(--soft); white-space: nowrap }
+.announce.is-call { font-size: 5.4vh; color: var(--accent); animation: call .45s cubic-bezier(.2, 1.6, .4, 1) }
+@keyframes call { from { opacity: 0; transform: scale(.6) } }
+.tables { flex: 1; min-height: 0; display: grid; gap: 12px; place-content: center }
+.seat { padding: 6px 8px 10px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line) }
+.seat-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; height: var(--head); font-size: calc(var(--head) * .58); contain: inline-size }
+.seat-head b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.seat-note { flex: none; font-size: .85em; color: var(--soft); font-variant-numeric: tabular-nums }
+.mini { display: grid; gap: 6px 5px }
+.seat.is-hot { box-shadow: 0 0 0 4px hsl(calc(36 - var(--heat) * 7) 95% 52%), 0 0 24px 4px hsl(calc(36 - var(--heat) * 7) 95% 50% / .6) }
+.seat.is-done { background: #d5ecdf; border-color: var(--teal) }
+.seat.is-done .seat-note { color: var(--teal-deep); font-weight: 900 }
+.standings { display: flex; flex-direction: column; gap: .6vh; min-height: 0 }
+.standing { position: relative; display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; column-gap: .4em; padding: .55vh .7em; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); font-size: 2.6vh; line-height: 1.3 }
+.standing > b { color: var(--accent) }
+.standing .who { font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.standing .pts { font-weight: 900; font-variant-numeric: tabular-nums }
+.standing .bar { grid-column: 1 / -1; height: .7vh }
+.standing.is-first { background: var(--accent); color: #fff; border-color: var(--accent) }
+.standing.is-first > b { color: #fff }
+.gallery { display: flex; flex-wrap: wrap; justify-content: center; gap: 2vh; max-width: 80vw; margin-top: 2vh }
+.gallery img, .versus img { display: block; border-radius: 8px; object-fit: contain; background: #fff; border: 1px solid var(--line) }
+.gallery img { width: 20vh; height: 20vh; padding: 1vh }
+figure { margin: 0; text-align: center }
+figcaption { font-size: 2.2vh; font-weight: 700; margin-top: .4vh }
+.two { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 2vw; width: 100%; max-width: 1500px; align-items: start; margin-top: 1vh }
+.recap { display: grid; gap: 1.2vh; text-align: center }
+.fact { display: grid; gap: .6vh; justify-items: center; padding: 1.4vh 1vw; border-radius: 14px; background: #fff; border: 1px solid var(--line); font-size: 2.3vh }
+.fact-title { color: var(--soft); font-weight: 700 }
+.fact b { font-size: 3.2vh; color: var(--accent); overflow-wrap: anywhere }
+.versus { display: flex; justify-content: center; gap: 1.4vw }
+.versus img { width: 14vh; height: 14vh; padding: .6vh }
+.rush { display: none }
+.is-stage.in-play .wrap { max-width: none; padding-inline: 2vw }
+.is-stage.in-play .status { display: none }
+.is-stage .cover { background: var(--table) }
+.is-stage .cover h3 { font-size: 6.4vh }
+.tables .card.is-matched .face img { opacity: 1 } /* seen from across the room */
+.is-stage.in-play .hud, .is-stage.in-play .timebar { max-width: none }
+.is-rush .rush { display: block; position: fixed; inset: 0; z-index: 10; pointer-events: none; box-shadow: inset 0 0 14vh #e0301ecc; animation: rush 1s infinite }
+.is-rush .hud > b { transform: scale(1.5) }
+@keyframes rush { 50% { opacity: .35 } }
+
+.confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20 }
+.conn { position: fixed; inset: 0 0 auto; z-index: 30; padding: 9px; text-align: center; background: #8c2b20; color: #fff; font-size: 14px }
+#message { position: fixed; left: 50%; bottom: 24px; translate: -50% 20px; z-index: 30; max-width: 90vw; padding: 11px 18px; border-radius: 10px; background: var(--text); color: #fffaf0; font-weight: 700; opacity: 0; pointer-events: none; transition: .2s }
+#message.show { opacity: 1; translate: -50% 0 }
+
+@media (max-width: 359px) {
+    .join-row { flex-wrap: wrap }
+    .join-row input { flex: 1 0 100% }
+    .join-row button { flex: 1 }
+}
+/* a phone on its side: one thin line of everything above the board */
+@media (max-height: 480px) {
+    .in-play #race, .in-play .timebar { display: none }
+    .in-play .wrap { padding-block: 4px }
+    .in-play .roomline { min-height: 32px; margin: 0 }
+    .in-play .sound-toggle { width: 32px; height: 32px }
+    .in-play .hud { margin-top: 0 }
+    .status { height: 24px }
+    .cover .rank small { display: none }
+}
+@media (min-width: 900px) {
+    .is-spectator .wrap { max-width: max(1100px, 80vw) }
+    .is-spectator:not(.in-play) .wrap { padding-bottom: 14px }
+    /* sized by the height of the screen, so all ten players fit without scrolling */
+    .is-spectator .ranks { gap: .7vh }
+    .is-spectator .rank { font-size: 2.5vh; line-height: 1.3; padding-block: .6vh; grid-template-columns: 50px minmax(0, 1fr) auto }
+    .is-spectator .rank .pts, .is-spectator .rank > b:first-child { font-size: 2.9vh }
+    .is-spectator .rank small { display: inline; margin-left: 14px; font-size: 1.9vh }
+    .is-spectator .rank .bar { height: .9vh }
+    .is-spectator .countdown { font-size: 2.6vh }
+    .is-spectator .countdown b { font-size: 5vh }
+    .is-spectator .champion { margin-bottom: 1vh; font-size: 2.2vh }
+    .is-spectator #final .fact { padding-block: .8vh }
+    .is-spectator #final .versus img { width: 12vh; height: 12vh }
+    .is-spectator #finalWait { margin-top: .6vh }
+    .is-spectator .champion i { font-size: 6vh }
+    .is-spectator .champion b { font-size: 5.5vh }
+    .is-spectator #final { padding-block: 1.5vh }
+    .is-spectator #final:has(#finalRecap:not([hidden])) { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-rows: auto 1fr auto; column-gap: 2vw }
+    .is-spectator #final:has(#finalRecap:not([hidden])) #finalRanking { grid-column: 2; grid-row: 1 / 3 }
+    .is-spectator #final:has(#finalRecap:not([hidden])) #finalWait { grid-column: 1 / -1 }
+    .is-spectator .hud { font-size: 22px; max-width: 860px }
+    .is-spectator .hud > b { font-size: 44px }
+    .is-spectator .timebar { max-width: 860px }
+    .is-spectator .ranks { max-width: none }
+}
+@media (prefers-reduced-motion: reduce) {
+    .sheet { transition: none }
+    .card.is-miss, .card.is-hit, .card.is-hit::after { animation: none }
+    .announce.is-call, .is-rush .rush { animation: none }
+    .combo.pop { animation: combo-still .95s }
+    @keyframes combo-still { 0%, 80% { opacity: 1 } 100% { opacity: 0 } }
+}
