@@ -144,13 +144,14 @@ export class HalliRooms {
     return { room, uid };
   }
 
-  joinRoom(sid: string, roomId: unknown, nickname: unknown): { room: HalliRoom; uid: string } {
+  /** watch: comes in as a spectator from the start, so it never takes a player's place (also during a game). */
+  joinRoom(sid: string, roomId: unknown, nickname: unknown, watch = false): { room: HalliRoom; uid: string } {
     const room = this.getRoom(String(roomId ?? ''));
     const existing = this.binding(sid);
     if (existing && existing.room === room) return { room, uid: existing.uid };
     // with every player's place taken, a newcomer comes in to watch (so a projector can still join a full room)
-    const asSpectator = this.playing(room).length >= MAX_PLAYERS;
-    if (asSpectator && this.spectators(room).length >= MAX_SPECTATORS) throw new HalliError('ROOM_FULL', `房間已滿（${MAX_PLAYERS} 位玩家、${MAX_SPECTATORS} 位觀戰）`);
+    const asSpectator = watch || this.playing(room).length >= MAX_PLAYERS;
+    if (asSpectator && this.spectators(room).length >= MAX_SPECTATORS) throw new HalliError('ROOM_FULL', watch ? `觀戰已滿（${MAX_SPECTATORS} 人）` : `房間已滿（${MAX_PLAYERS} 位玩家、${MAX_SPECTATORS} 位觀戰）`);
     const nick = this.cleanNickname(nickname);
     this.detach(sid);
     const uid = this.newUid();
